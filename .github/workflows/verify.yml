@@ -1,0 +1,44 @@
+name: Verify CodeDuel
+on: [push, pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 12
+    env:
+      PGHOST: localhost
+      APP_ORIGIN: http://127.0.0.1:5173
+      PGPORT: 5432
+      PGDATABASE: postgres
+      PGUSER: postgres
+      PGPASSWORD: test
+      JWT_SECRET: disposable-ci-test-key-at-least-thirty-two-bytes
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: ./mvnw verify
+      - run: npm ci && npm run lint && npm run build
+        working-directory: frontend
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - name: Verify both players in Chromium
+        run: |
+          pip install -r judge/requirements.txt
+          (cd judge && python install_runtime.py && python -u server.py) > /tmp/judge.log 2>&1 &
+          java -jar target/codeduel-0.0.1-SNAPSHOT.jar > /tmp/api.log 2>&1 &
+          (cd frontend && npm run preview -- --port 5173) > /tmp/web.log 2>&1 &
+          for i in {1..60}; do curl -fsS http://localhost:5173/api/problems && break; sleep 1; done
+          for i in {1..90}; do curl -fsS http://localhost:8090/ready && break; sleep 1; done
+          python tests/ranked_browser.py
+          python tests/browser_smoke.py

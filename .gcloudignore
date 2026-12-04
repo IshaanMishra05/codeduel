@@ -1,0 +1,7 @@
+.git
+.env*
+frontend/
+target/
+docs/
+tests/
+judge/

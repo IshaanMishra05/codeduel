@@ -33,22 +33,27 @@ public class UserService {
         user.setEmail(request.getEmail());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         user.setRole(Role.PLAYER);
-        userRepository.save(user);
+        try {
+            userRepository.saveAndFlush(user);
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "Username or email already registered", e);
+        }
 
         String token = jwtService.generateToken(user.getUsername());
-        return new AuthResponse(token);
+        return new AuthResponse(token, toUserResponse(user));
     }
 
     public AuthResponse login(LoginRequest request) {
         User user = userRepository.findByUsername(request.getUsername())
-                .orElseThrow(() -> new RuntimeException("Invalid username or password"));
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Invalid credentials"));
 
         if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
-            throw new RuntimeException("Invalid username or password");
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Invalid credentials");
         }
 
         String token = jwtService.generateToken(user.getUsername());
-        return new AuthResponse(token);
+        return new AuthResponse(token, toUserResponse(user));
     }
 
 
@@ -82,7 +87,7 @@ public class UserService {
         UserResponse response = new UserResponse();
         response.setId(user.getId());
         response.setUsername(user.getUsername());
-        response.setEmail(user.getEmail());
+        response.setMatchesPlayed(user.getTotalMatches());
         response.setEloRating(user.getEloRating());
         response.setWins(user.getWins());
         response.setLosses(user.getLosses());

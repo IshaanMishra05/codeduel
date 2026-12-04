@@ -1,0 +1,474 @@
+openapi: 3.1.0
+info:
+  title: CodeDuel
+  version: 1.1.0
+  description: Practice, ranked and casual arenas, player statistics and administration.
+servers:
+- url: /api
+paths:
+  /auth/register:
+    post:
+      summary: Register a player
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Auth'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username: &id001
+                  type: string
+                email: *id001
+                password: *id001
+              required:
+              - username
+              - email
+              - password
+  /auth/login:
+    post:
+      summary: Authenticate
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Auth'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username: *id001
+                password: *id001
+              required:
+              - username
+              - password
+  /problems:
+    get:
+      summary: Browse published problems
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Problem'
+    post:
+      summary: Create a problem as administrator
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Authentication required
+        '403':
+          description: Access denied
+      security:
+      - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProblemWrite'
+  /problems/{id}:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema: &id002
+        type: integer
+        format: int64
+    get:
+      summary: Read a problem
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      summary: Delete an unused problem as administrator
+      responses:
+        '204':
+          description: Success
+        '401':
+          description: Authentication required
+        '403':
+          description: Access denied
+      security:
+      - bearer: []
+  /users/leaderboard:
+    get:
+      summary: Retrieve player standings
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Player'
+  /players/{id}:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema: *id002
+    get:
+      summary: Read public player activity
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+  /arena:
+    get:
+      summary: Read up to ten recent sessions for the caller
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Session'
+        '401':
+          description: Authentication required
+        '403':
+          description: Access denied
+      security:
+      - bearer: []
+    post:
+      summary: Enter or resume a session
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          description: Authentication required
+        '403':
+          description: Access denied
+      security:
+      - bearer: []
+      parameters:
+      - in: query
+        name: ranked
+        schema:
+          type: boolean
+          default: false
+  /arena/{id}:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema: *id002
+    delete:
+      summary: Cancel waiting, end casual, or forfeit an active ranked match
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Authentication required
+        '403':
+          description: Access denied
+      security:
+      - bearer: []
+  /health/ready:
+    get:
+      summary: Check database readiness
+      responses:
+        '204':
+          description: Success
+  /arena/languages:
+    get:
+      summary: Available worker languages
+      responses:
+        '200':
+          description: Languages advertised by private worker; empty when unavailable
+  /arena/{id}/submit:
+    parameters: &id003
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: integer
+    post:
+      summary: Judge a solution against hidden cases
+      security:
+      - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                requestId:
+                  type: string
+                  format: uuid
+                source:
+                  type: string
+                language:
+                  type: string
+              required:
+              - source
+              - language
+              - requestId
+      responses:
+        '200':
+          description: Verdict
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  verdict:
+                    type: string
+        '409':
+          description: Session closed or no suite
+        '429':
+          description: Admission limit
+  /arena/practice/{id}:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: integer
+    post:
+      summary: Judge a solution against hidden cases
+      security:
+      - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                requestId:
+                  type: string
+                  format: uuid
+                source:
+                  type: string
+                language:
+                  type: string
+              required:
+              - source
+              - language
+      responses:
+        '200':
+          description: Verdict
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  verdict:
+                    type: string
+        '409':
+          description: Session closed or no suite
+        '429':
+          description: Admission limit
+  /admin/judge-cases/{id}:
+    parameters: *id003
+    get:
+      summary: Read hidden suite as administrator
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: Private input/expected cases
+    put:
+      summary: Replace suite for future matches
+      security:
+      - bearer: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: array
+              maxItems: 12
+              items:
+                type: object
+                required:
+                - input
+                - expected
+                properties:
+                  input:
+                    type: string
+                  expected:
+                    type: string
+      responses:
+        '200':
+          description: Saved
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Player:
+      type: object
+      properties:
+        id: *id002
+        username: *id001
+        eloRating: *id002
+        wins: *id002
+        losses: *id002
+        matchesPlayed: *id002
+        role: *id001
+      required:
+      - id
+      - username
+      - eloRating
+      - wins
+      - losses
+      - matchesPlayed
+      - role
+    Auth:
+      type: object
+      properties:
+        token: *id001
+        user:
+          $ref: '#/components/schemas/Player'
+      required:
+      - token
+      - user
+    ProblemWrite:
+      type: object
+      properties:
+        title: *id001
+        description: *id001
+        difficulty: *id001
+        language: *id001
+      required:
+      - title
+      - description
+      - difficulty
+      - language
+    Problem:
+      type: object
+      properties:
+        id: *id002
+        title: *id001
+        description: *id001
+        difficulty: *id001
+        language: *id001
+        createdBy:
+          type:
+          - string
+          - 'null'
+      required:
+      - id
+      - title
+      - description
+      - difficulty
+      - language
+      - createdBy
+    Session:
+      type: object
+      properties:
+        id: *id002
+        problemId: *id002
+        phase:
+          enum:
+          - WAITING
+          - ACTIVE
+          - CLOSED
+        host: *id001
+        guest:
+          type:
+          - string
+          - 'null'
+        queuedAt: *id001
+        pairedAt:
+          type:
+          - string
+          - 'null'
+        endedAt:
+          type:
+          - string
+          - 'null'
+        ranked:
+          type: boolean
+        winner:
+          type:
+          - string
+          - 'null'
+        ratingDelta:
+          type:
+          - integer
+          - 'null'
+        finishReason:
+          type:
+          - string
+          - 'null'
+      required:
+      - id
+      - problemId
+      - phase
+      - host
+      - guest
+      - queuedAt
+      - pairedAt
+      - endedAt
+    Profile:
+      type: object
+      properties:
+        player:
+          type: object
+          properties:
+            id: *id002
+            username: *id001
+            eloRating: *id002
+            wins: *id002
+            losses: *id002
+            matchesPlayed: *id002
+          required:
+          - id
+          - username
+          - eloRating
+          - wins
+          - losses
+          - matchesPlayed
+        activity:
+          type: array
+          items:
+            type: object
+            properties:
+              day:
+                type: string
+                format: date
+              sessions: *id002
+            required:
+            - day
+            - sessions
+      required:
+      - player
+      - activity

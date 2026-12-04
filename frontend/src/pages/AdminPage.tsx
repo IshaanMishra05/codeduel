@@ -1,3 +1,4 @@
+import {JudgeCases} from "../components/JudgeCases"
 import { useEffect, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
@@ -11,10 +12,6 @@ type FormState = {
   description: string
   difficulty: 'EASY' | 'MEDIUM' | 'HARD'
   language: 'JAVA' | 'PYTHON' | 'CPP'
-  timeLimit: string
-  inputFormat: string
-  outputFormat: string
-  constraints: string
 }
 
 const initialFormState: FormState = {
@@ -22,10 +19,6 @@ const initialFormState: FormState = {
   description: '',
   difficulty: 'EASY',
   language: 'JAVA',
-  timeLimit: '',
-  inputFormat: '',
-  outputFormat: '',
-  constraints: '',
 }
 
 const difficultyOptions: Array<FormState['difficulty']> = ['EASY', 'MEDIUM', 'HARD']
@@ -39,10 +32,6 @@ export function AdminPage() {
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
 
-  if (user?.role !== 'ADMIN') {
-    return <Navigate to="/" replace />
-  }
-
   const loadProblems = async () => {
     try {
       const res = await problemsAPI.getAll()
@@ -55,8 +44,13 @@ export function AdminPage() {
   }
 
   useEffect(() => {
-    loadProblems()
-  }, [])
+    if(user?.role === 'ADMIN') loadProblems()
+  }, [user?.role])
+  if (user?.role !== 'ADMIN') {
+    return <Navigate to="/" replace />
+  }
+
+
 
   const updateField = <K extends keyof FormState>(field: K, value: FormState[K]) => {
     setForm((prev) => ({ ...prev, [field]: value }))
@@ -185,17 +179,6 @@ export function AdminPage() {
                 </select>
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-300 mb-2">Time Limit</label>
-                <input
-                  type="number"
-                  min="1"
-                  value={form.timeLimit}
-                  onChange={(event) => updateField('timeLimit', event.target.value)}
-                  className="w-full px-4 py-2.5 bg-slate-700 border border-slate-600 rounded-lg text-white focus:outline-none focus:border-blue-500"
-                  placeholder="Seconds"
-                />
-              </div>
             </div>
 
             <div>
@@ -206,38 +189,6 @@ export function AdminPage() {
                 className="w-full px-4 py-3 bg-slate-700 border border-slate-600 rounded-lg text-white focus:outline-none focus:border-blue-500 min-h-[120px]"
                 placeholder="Describe the problem and expected behavior"
                 required
-              />
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div>
-                <label className="block text-sm font-medium text-gray-300 mb-2">Input Format</label>
-                <textarea
-                  value={form.inputFormat}
-                  onChange={(event) => updateField('inputFormat', event.target.value)}
-                  className="w-full px-4 py-3 bg-slate-700 border border-slate-600 rounded-lg text-white focus:outline-none focus:border-blue-500 min-h-[100px]"
-                  placeholder="Optional input format"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-300 mb-2">Output Format</label>
-                <textarea
-                  value={form.outputFormat}
-                  onChange={(event) => updateField('outputFormat', event.target.value)}
-                  className="w-full px-4 py-3 bg-slate-700 border border-slate-600 rounded-lg text-white focus:outline-none focus:border-blue-500 min-h-[100px]"
-                  placeholder="Optional output format"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">Constraints</label>
-              <textarea
-                value={form.constraints}
-                onChange={(event) => updateField('constraints', event.target.value)}
-                className="w-full px-4 py-3 bg-slate-700 border border-slate-600 rounded-lg text-white focus:outline-none focus:border-blue-500 min-h-[100px]"
-                placeholder="Optional constraints"
               />
             </div>
 
@@ -282,11 +233,9 @@ export function AdminPage() {
                         {problem.difficulty}
                       </span>
                     </div>
-                    <p className="text-sm text-gray-300">
-                      Time Limit: <span className="text-blue-400">{problem.timeLimit ?? 'N/A'}</span>
-                    </p>
                   </div>
 
+                  <JudgeCases id={problem.id}/>
                   <button
                     type="button"
                     onClick={() => handleDelete(problem.id)}

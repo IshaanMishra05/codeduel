@@ -1,213 +1,85 @@
-# CodeDuel ⚔️
+# CodeDuel
 
-A real-time **1v1 competitive coding platform** built with Spring Boot. Two players join a room, get the same problem, write code, and the first one to pass all test cases wins. ELO rating updates after every match.
+Two developers, one problem and two private editors. CodeDuel currently supports **ranked duels, casual pairing and judged solo practice**. A layered SVG wordmark anchors the public landing page. The coding workspace loads Monaco only when a player opens a problem.
 
----
+![CodeDuel landing page](docs/screenshots/landing.png)
 
-## What it does
+## Try the application locally
 
-- Players register, log in, and get a JWT token
-- One player creates a room (gets a 6-letter code), shares it with an opponent
-- Both players ready up — match starts automatically
-- Each player writes code in their preferred language (Java / Python / C++)
-- Code is executed server-side against hidden test cases with a time limit
-- First to pass all tests wins — ELO ratings update instantly
-- Results broadcast to both players over WebSocket in real time
+For Docker Compose, copy the template and generate local secrets.
 
----
-
-## Tech Stack
-
-| Layer | Technology |
-|---|---|
-| Framework | Spring Boot 3.2 |
-| Language | Java 17 |
-| Database | PostgreSQL + JPA/Hibernate |
-| Auth | Spring Security + JWT (JJWT 0.12) |
-| Real-time | WebSockets with STOMP protocol |
-| Code Execution | Java ProcessBuilder (sandboxed subprocess) |
-| Testing | JUnit 5 + Mockito + AssertJ |
-| Build | Maven |
-
----
-
-## Project Structure
-
-```
-src/main/java/com/codeduel/
-├── config/          # Security, WebSocket, ModelMapper config
-├── controller/      # REST endpoints (Auth, Problems, Rooms, Submissions, Users)
-├── dto/             # Request and response shapes (separate from entities)
-├── entity/          # JPA entities — User, Problem, TestCase, Match, MatchPlayer, Submission
-├── exception/       # GlobalExceptionHandler + custom exceptions
-├── repository/      # Spring Data JPA interfaces
-├── security/        # JwtService + JwtAuthFilter
-├── service/         # Business logic — Auth, Match, Submission, ELO, CodeExecution
-└── websocket/       # STOMP controller + event publisher
+```sh
+cp .env.example .env
+printf 'PGPASSWORD=%s\nJWT_SECRET=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 48)" > .env
+docker compose up --build
 ```
 
----
+Open **http://localhost:5173**. The default match type is Ranked. Choose **Practice Solo** to use the editor immediately. For pairing, register two accounts in independent browser profiles, choose **Find a Duel**, then **Find opponent** in each. Visit **Profile** for the activity heatmap and session replay. Use Ctrl+K or Cmd+K to navigate. Queue entries expire after five minutes. An active session closes after one hour or when either player ends it.
 
-## How to Run
+The local Compose configuration binds the frontend to loopback and keeps the API and database on the private Compose network. Public deployment requires an HTTPS ingress, the external origin in `APP_ORIGIN`, and persistent PostgreSQL storage. Set a stable secret before deploying. Rotating it expires existing tokens.
 
-### Prerequisites
-- Java 17+
-- Maven 3.9+
-- PostgreSQL 14+
-- `javac`, `python3`, `g++` on PATH (for code execution)
+### Run without Docker
 
-### 1. Create the database
-```sql
-CREATE DATABASE codeduel;
+Use JDK 21, Maven Wrapper, PostgreSQL 16 and Node 24. Create a local database and a user with permission to migrate that database. Export `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` and `JWT_SECRET`. The signing secret must contain at least 32 bytes. Run `./mvnw spring-boot:run` in the root. In a second terminal run `cd frontend && npm ci && npm run dev`. Open http://localhost:5173. The Vite server proxies /api to the backend on port 8080. For 127.0.0.1 access set `APP_ORIGIN=http://127.0.0.1:5173` in the backend environment.
+
+### Features in this branch
+
+| Experience | Source of truth |
+| --- | --- |
+| Searchable practice problems and Java, Python and C++ drafts | PostgreSQL problem library, browser-local per-player, per-problem, per-language drafts |
+| Opponent reveal and reconnect | Authenticated membership in a PostgreSQL session |
+| Replay | Recorded queue, pairing and closure timestamps |
+| Leaderboard and public profiles | Persisted player rating, wins, losses and match count |
+| Activity heatmap and paired-programmer achievement | Actual paired sessions over a rolling 84-day UTC window |
+| Shareable profile and achievement image | Public player URL and locally rendered PNG |
+| Admin catalogue creation and deletion | Server-checked administrator role |
+
+| Paired workspace | Player profile |
+| --- | --- |
+| ![Two-player workspace](docs/screenshots/paired.png) | ![Player profile and replay](docs/screenshots/profile.png) |
+
+Downloaded achievement images can be edited and serve as share graphics. A profile URL points to current persisted activity.
+
+## Architecture
+
+React, TypeScript and Vite deliver the client. Spring Boot 4, Java 21 and PostgreSQL implement authentication, catalogue access, player profiles and session state. Nginx serves the built client and proxies the API in Compose. The editor worker and its language definitions ship with the web application.
+
+```mermaid
+stateDiagram-v2
+  [*] --> WAITING: First player enters
+  WAITING --> ACTIVE: Second player enters
+  WAITING --> CLOSED: Cancel or expire
+  ACTIVE --> CLOSED: End or expire
+  CLOSED --> [*]
 ```
 
-### 2. Configure `src/main/resources/application.properties`
-```properties
-spring.datasource.url=jdbc:postgresql://localhost:5432/codeduel
-spring.datasource.username=postgres
-spring.datasource.password=YOUR_PASSWORD
+In ranked mode a verified accepted solution or a confirmed forfeit records the winner. A transaction-scoped PostgreSQL advisory lock serializes queue entry, cancellation and expiry across instances. A repeated join first returns the player's existing session. The second player claims the oldest waiting session. Session closure checks authenticated membership. Client animation and elapsed time have no authority over these transitions. The client refreshes the authoritative state every three seconds. A sleeping tab or network interruption can delay the display.
 
-app.jwt.secret=YOUR_64_CHAR_HEX_SECRET
+`duel_sessions` references two users and one published problem. Legacy tables for matches, match players, submissions and test cases are retained for existing installations. The public UI uses the new session API. Sessions preserve history by referencing the problem, so an in-use problem may not be deleted.
+
+### Judging and ranked play
+
+The default deployment includes an isolated Python WASI worker. Ranked submissions now run against a frozen set of hidden tests. An accepted verdict settles the match and updates both Elo ratings exactly once. Two equally rated players at 1200 finish at 1216 and 1184. Casual sessions and practice never affect Elo.
+
+Java and C++ execution require a configured Judge0 service. See [ranked setup and language support](docs/RANKED.md) for private worker configuration, resource limits and reproducible tests.
+
+![Verified ranked result](docs/screenshots/ranked-result.png)
+
+### Migrations and recovery
+
+Flyway V1 defines the supported legacy schema, V2 adds sessions, V3 installs five original practice problems, V4 adds ranked results and V5 freezes test suites per session. Hibernate validates the schema at startup. Flyway baselines an existing non-empty database at version zero. Rehearse adoption on a restored copy first. Custom constraints or divergent production schemas need separate review.
+
+Back up with `pg_dump -Fc -f codeduel.dump "$DATABASE_URL"`. Restore to a separate empty database with `pg_restore --exit-on-error --no-owner -d "$RESTORE_URL" codeduel.dump`. Verify readiness, login, problem count and representative player records before switching traffic. Keep the database volume and backups when replacing application containers.
+
+### API and tests
+
+See [the API contract](docs/openapi.yaml), [engineering notes](docs/ENGINEERING.md) and [release record](PROGRESS.md). Archived setup documents from main describe the earlier application. Use this README for this branch.
+
+```sh
+./mvnw verify
+cd frontend && npm ci && npm run lint && npm run build
 ```
 
-Generate a secret:
-```bash
-# Mac/Linux
-openssl rand -hex 32
+Use a dedicated disposable PostgreSQL database for tests. Start the backend and frontend preview, then from the repository root run `python -m pip install playwright`, `python -m playwright install chromium` and `python tests/browser_smoke.py`. Set CHROMIUM_PATH only when using an installed Chromium executable. The smoke test registers disposable players and writes real screenshots under docs/screenshots. GitHub Actions is configured to run both builds and the browser scenario.
 
-# Windows PowerShell
--join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Max 256) })
-```
-
-### 3. Run
-```bash
-mvn spring-boot:run
-```
-
-API is live at `http://localhost:8080`. Hibernate auto-creates all tables on first run.
-
-### 4. Run Tests
-```bash
-mvn test
-```
-
----
-
-## API Endpoints
-
-### Auth — no token required
-| Method | Endpoint | Body |
-|---|---|---|
-| POST | `/api/auth/register` | `{ username, email, password }` |
-| POST | `/api/auth/login` | `{ username, password }` → returns `{ token, ... }` |
-
-### Problems
-| Method | Endpoint | Auth |
-|---|---|---|
-| GET | `/api/problems` | ✅ Player |
-| GET | `/api/problems/{id}` | ✅ Player |
-| POST | `/api/problems` | 🔒 Admin only |
-| PUT | `/api/problems/{id}` | 🔒 Admin only |
-| DELETE | `/api/problems/{id}` | 🔒 Admin only |
-
-### Rooms
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/api/rooms` | List open rooms |
-| POST | `/api/rooms` | Create room `{ problemId, timeLimitSeconds }` |
-| POST | `/api/rooms/join` | Join room `{ roomCode }` |
-| POST | `/api/rooms/{code}/ready` | Mark yourself ready |
-
-### Submissions
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/api/submissions` | Submit code `{ matchId, code, language }` |
-| GET | `/api/submissions/match/{matchId}` | Your submissions in a match |
-
-### Users
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/api/users/me` | Your profile |
-| GET | `/api/leaderboard` | Top players by ELO |
-
----
-
-## WebSocket Events
-
-Connect to `ws://localhost:8080/ws/websocket` using STOMP.
-
-**Subscribe to:**
-- `/topic/match/{roomCode}` — room events (PLAYER_JOINED, PLAYER_READY, MATCH_STARTED, MATCH_FINISHED)
-- `/topic/match/{roomCode}/progress` — live submission results for both players
-
-**Send to:**
-- `/app/match/{roomCode}/ready` — mark yourself ready
-
-**Example MATCH_FINISHED payload:**
-```json
-{
-  "type": "MATCH_FINISHED",
-  "winnerUsername": "alice",
-  "winnerEloDelta": 16,
-  "loserEloDelta": -16
-}
-```
-
----
-
-## Code Execution Engine
-
-Submissions run as native OS subprocesses via `ProcessBuilder`:
-
-| Language | Compile | Run |
-|---|---|---|
-| `java` | `javac Solution.java` | `java -Xmx128m Solution` |
-| `python` | — | `python3 Solution.py` |
-| `cpp` | `g++ -O2 -o solution solution.cpp` | `./solution` |
-
-- **Timeout:** 5000ms (configurable via `app.execution.timeout-ms`)
-- **Memory limit:** 128MB JVM heap for Java
-- **Output:** stdout compared against expected output per test case, stderr captured for error messages
-
----
-
-## ELO Rating System
-
-Standard chess Elo formula with a dynamic K-factor:
-
-```
-Expected = 1 / (1 + 10^((opponentRating - playerRating) / 400))
-NewRating = OldRating + K × (1 - Expected)   [winner]
-NewRating = OldRating + K × (0 - Expected)   [loser]
-```
-
-| Matches Played | K Factor |
-|---|---|
-| Under 10 | 40 (new player, ratings move faster) |
-| 10 or more | 20 (established player) |
-
-Minimum rating floor: **100**
-
----
-
-## To Create Your First Problem (Admin Setup)
-
-1. Register an account via `POST /api/auth/register`
-2. Manually set your role in the database:
-   ```sql
-   UPDATE users SET role = 'ADMIN' WHERE username = 'your_username';
-   ```
-3. Log in again to get a new token with admin privileges
-4. Use `POST /api/problems` with test cases to create problems
-
----
-
-## Key Design Decisions
-
-**Why WebSockets over polling?** Match state (opponent joined, submission result, match finished) needs to appear instantly on both clients simultaneously. Polling would add 1-3s latency and unnecessary server load.
-
-**Why ProcessBuilder over a Judge0 API?** Keeps the execution engine self-contained with no external API dependency or rate limits. The tradeoff is that `javac`, `python3`, and `g++` must be available on the host.
-
-**Why JWT with stateless sessions?** WebSocket connections and REST calls share the same auth mechanism. Stateless JWTs mean no session store is needed, simplifying horizontal scaling.
-
-**Why separate DTOs from entities?** Prevents leaking internal fields (like `password`) in API responses, and decouples the database schema from the API contract.
+Firebase deployment instructions are in [docs/FIREBASE.md](docs/FIREBASE.md).

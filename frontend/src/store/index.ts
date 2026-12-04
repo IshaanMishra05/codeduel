@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { User, Problem, Room, Match, Submission } from '../types'
+import type { User } from '../types'
 
 interface AuthStore {
   user: User | null
@@ -11,9 +11,19 @@ interface AuthStore {
   logout: () => void
 }
 
+function storedPlayer(): User | null {
+  try {
+    const player = JSON.parse(localStorage.getItem('user') ?? 'null')
+    return player && typeof player.username === 'string' && player.id != null ? player : null
+  } catch {
+    return null
+  }
+}
+const restored = storedPlayer()
+
 export const useAuthStore = create<AuthStore>((set) => ({
-  user: localStorage.getItem('user') ? JSON.parse(localStorage.getItem('user')!) : null,
-  token: localStorage.getItem('token'),
+  user: restored,
+  token: restored ? localStorage.getItem('token') : null,
   isLoading: false,
   setUser: (user) => {
     set({ user })
@@ -31,33 +41,4 @@ export const useAuthStore = create<AuthStore>((set) => ({
     localStorage.removeItem('user')
     localStorage.removeItem('token')
   },
-}))
-
-interface GameStore {
-  currentRoom: Room | null
-  currentMatch: Match | null
-  currentProblem: Problem | null
-  submissions: Submission[]
-  opponentSubmission: Submission | null
-  setCurrentRoom: (room: Room | null) => void
-  setCurrentMatch: (match: Match | null) => void
-  setCurrentProblem: (problem: Problem | null) => void
-  setSubmissions: (submissions: Submission[]) => void
-  addSubmission: (submission: Submission) => void
-  setOpponentSubmission: (submission: Submission | null) => void
-}
-
-export const useGameStore = create<GameStore>((set) => ({
-  currentRoom: null,
-  currentMatch: null,
-  currentProblem: null,
-  submissions: [],
-  opponentSubmission: null,
-  setCurrentRoom: (room) => set({ currentRoom: room }),
-  setCurrentMatch: (match) => set({ currentMatch: match }),
-  setCurrentProblem: (problem) => set({ currentProblem: problem }),
-  setSubmissions: (submissions) => set({ submissions }),
-  addSubmission: (submission) =>
-    set((state) => ({ submissions: [...state.submissions, submission] })),
-  setOpponentSubmission: (submission) => set({ opponentSubmission: submission }),
 }))

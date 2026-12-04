@@ -11,9 +11,9 @@
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
-    "@stomp/stompjs": "^7.3.0",
     "axios": "^1.18.1",
     "lucide-react": "^1.27.0",
+    "monaco-editor": "0.56.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "react-hot-toast": "^2.6.0",

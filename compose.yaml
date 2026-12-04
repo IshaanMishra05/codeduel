@@ -1,0 +1,49 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: codeduel
+      POSTGRES_USER: codeduel
+      POSTGRES_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD}
+    volumes:
+      - duel-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U codeduel"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  judge:
+    build: judge
+    read_only: true
+    tmpfs: ["/tmp:size=32m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    pids_limit: 128
+    environment:
+      JUDGE0_URL: ${JUDGE0_URL:-}
+      JUDGE0_JAVA_ID: ${JUDGE0_JAVA_ID:-}
+      JUDGE0_CPP_ID: ${JUDGE0_CPP_ID:-}
+      JUDGE0_TOKEN: ${JUDGE0_TOKEN:-}
+  api:
+    build: .
+    environment:
+      JUDGE_URL: http://judge:8090
+      PGHOST: db
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:5173}
+      PGPORT: 5432
+      PGDATABASE: codeduel
+      PGUSER: codeduel
+      PGPASSWORD: ${PGPASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+    depends_on:
+      db:
+        condition: service_healthy
+  web:
+    build: frontend
+    ports:
+      - "127.0.0.1:5173:8080"
+    depends_on:
+      - api
+volumes:
+  duel-data:

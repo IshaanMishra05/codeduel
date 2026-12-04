@@ -1,71 +1,61 @@
-import { useEffect } from 'react'
-import { Routes, Route, Navigate } from 'react-router-dom'
-import { useAuthStore } from './store'
-import { wsService } from './services/websocket'
-import { ProtectedRoute } from './components/ProtectedRoute'
-import { LoginPage } from './pages/LoginPage'
-import { RegisterPage } from './pages/RegisterPage'
-import { HomePage } from './pages/HomePage'
-import { MatchPage } from './pages/MatchPage'
-import { LeaderboardPage } from './pages/LeaderboardPage'
-import { AdminPage } from './pages/AdminPage'
-import './App.css'
-
-function App() {
-  const { token } = useAuthStore()
-
-  useEffect(() => {
-    if (token && !wsService.isConnected()) {
-      wsService.connect(token)
-    }
-  }, [token])
-
+import { Routes, Route, Link } from "react-router-dom";
+import { Shell } from "./components/Shell";
+import { Landing } from "./pages/Landing";
+import { Profile } from "./pages/Profile";
+import { Studio } from "./pages/Studio";
+import { Arena } from "./pages/Arena";
+import { AdminPage } from "./pages/AdminPage";
+import { LoginPage } from "./pages/LoginPage";
+import { RegisterPage } from "./pages/RegisterPage";
+import { LeaderboardPage } from "./pages/LeaderboardPage";
+import { ProtectedRoute } from "./components/ProtectedRoute";
+import "./App.css";
+export default function App() {
   return (
-    <Routes>
-      <Route
-        path="/login"
-        element={token ? <Navigate to="/" /> : <LoginPage />}
-      />
-      <Route
-        path="/register"
-        element={token ? <Navigate to="/" /> : <RegisterPage />}
-      />
-      <Route
-        path="/"
-        element={
-          <ProtectedRoute>
-            <HomePage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/match/:code"
-        element={
-          <ProtectedRoute>
-            <MatchPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/leaderboard"
-        element={
-          <ProtectedRoute>
-            <LeaderboardPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/admin"
-        element={
-          <ProtectedRoute>
-            <AdminPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route path="*" element={<Navigate to="/" />} />
-    </Routes>
-  )
+    <>
+      <Shell />
+      <Routes>
+        <Route path="/" element={<Landing />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/practice/:id?" element={<Studio />} />
+        <Route
+          path="/duel"
+          element={
+            <ProtectedRoute>
+              <Arena />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="/players/:id" element={<Profile />} />
+        <Route
+          path="/profile"
+          element={
+            <ProtectedRoute>
+              <Arena profile />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="/leaderboard" element={<LeaderboardPage />} />
+        <Route
+          path="/admin"
+          element={
+            <ProtectedRoute>
+              <AdminPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="*"
+          element={
+            <main className="page">
+              <small>404</small>
+              <h1>Route missing.</h1>
+              <Link to="/">Return to CodeDuel ↗</Link>
+            </main>
+          }
+        />
+      </Routes>
+    </>
+  );
 }
-
-export default App
-

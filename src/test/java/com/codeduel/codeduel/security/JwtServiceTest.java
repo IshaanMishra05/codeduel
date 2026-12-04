@@ -18,8 +18,8 @@ class JwtServiceTest {
 
         String token = jwtService.generateToken("john");
 
-        System.out.println("========== JWT TOKEN ==========");
-        System.out.println(token);
-        System.out.println("===============================");
+        assertNotNull(token);
+        org.junit.jupiter.api.Assertions.assertEquals("john", jwtService.extractUsername(token));
+        assertFalse(jwtService.isTokenValid(token, "another-user"));
     }
 }

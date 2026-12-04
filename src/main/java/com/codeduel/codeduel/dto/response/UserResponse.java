@@ -8,7 +8,7 @@ import lombok.Setter;
 public class UserResponse {
     private Long id;
     private String username;
-    private String email;
+    private Integer matchesPlayed;
     private Integer eloRating;
     private Integer wins;
     private Integer losses;

@@ -1,9 +1,11 @@
+import {useAuthStore} from '../store'
 import axios from 'axios'
-import type { User, AuthResponse, Problem, Room, Submission } from '../types'
+import type { AuthResponse, Problem } from '../types'
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080/api'
+const API_BASE_URL = import.meta.env.VITE_API_URL || '/api'
 
 const client = axios.create({
+  timeout: 10000,
   baseURL: API_BASE_URL,
 })
 
@@ -20,7 +22,6 @@ export const authAPI = {
     client.post<AuthResponse>('/auth/register', { username, email, password }),
   login: (username: string, password: string) =>
     client.post<AuthResponse>('/auth/login', { username, password }),
-  getProfile: () => client.get<User>('/users/me'),
 }
 
 export const problemsAPI = {
@@ -31,25 +32,11 @@ export const problemsAPI = {
   delete: (id: string | number) => client.delete(`/problems/${id}`),
 }
 
-export const roomsAPI = {
-  getOpen: () => client.get<Room[]>('/rooms'),
-  create: (problemId: string, timeLimitSeconds: number) =>
-    client.post<Room>('/rooms', { problemId, timeLimitSeconds }),
-  join: (roomCode: string) =>
-    client.post<Room>('/rooms/join', { roomCode }),
-  markReady: (roomCode: string) =>
-    client.post(`/rooms/${roomCode}/ready`, {}),
-}
 
-export const submissionsAPI = {
-  submit: (matchId: string, code: string, language: string) =>
-    client.post<Submission>('/submissions', { matchId, code, language }),
-  getByMatch: (matchId: string) =>
-    client.get<Submission[]>(`/submissions/match/${matchId}`),
-}
-
-export const usersAPI = {
-  getLeaderboard: () => client.get<any[]>('/leaderboard'),
-}
-
+client.interceptors.response.use(response => response, error => {
+  if (error.response?.status === 401 && localStorage.getItem('token') && !error.config?.url?.startsWith('/auth/')) {
+    useAuthStore.getState().logout()
+  }
+  return Promise.reject(error)
+})
 export default client

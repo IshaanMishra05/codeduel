@@ -26,7 +26,7 @@ export function LoginPage() {
       setToken(res.data.token)
       setUser(res.data.user)
       toast.success(`Welcome back, ${res.data.user.username}!`)
-      navigate('/')
+      navigate('/duel')
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Login failed')
     } finally {
@@ -46,10 +46,14 @@ export function LoginPage() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">
+              <label htmlFor="
+----------------username
+--------------" className="block text-sm font-medium text-gray-300 mb-2">
                 Username
               </label>
-              <input
+              <input id="
+----------------username
+--------------"
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
@@ -60,10 +64,14 @@ export function LoginPage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">
+              <label htmlFor="
+----------------password
+--------------" className="block text-sm font-medium text-gray-300 mb-2">
                 Password
               </label>
-              <input
+              <input id="
+----------------password
+--------------"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

@@ -41,6 +41,9 @@ build/
 node_modules/
 dist/
 
-frontend/
 
 .mvn/
+.env
+
+judge/python.wasm
+__pycache__/

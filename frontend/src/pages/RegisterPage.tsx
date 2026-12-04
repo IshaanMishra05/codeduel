@@ -39,9 +39,9 @@ export function RegisterPage() {
       setToken(res.data.token)
       setUser(res.data.user)
       toast.success(`Welcome to CodeDuel, ${res.data.user.username}!`)
-      navigate('/')
+      navigate('/duel')
     } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Registration failed')
+      toast.error(error.response?.status === 409 ? 'Username or email already registered' : 'Registration failed. Check the fields and try again.')
     } finally {
       setLoading(false)
       setIsLoading(false)
@@ -59,24 +59,32 @@ export function RegisterPage() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">
+              <label htmlFor="
+----------------username
+--------------" className="block text-sm font-medium text-gray-300 mb-2">
                 Username
               </label>
-              <input
+              <input id="
+----------------username
+--------------"
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 disabled={loading}
                 className="w-full px-4 py-2 bg-slate-700 border border-slate-600 rounded-lg text-white placeholder-gray-400 focus:outline-none focus:border-blue-500 disabled:opacity-50"
-                placeholder="Choose a username"
+                autoComplete="username" maxLength={48} pattern="[A-Za-z0-9_.\-]+" title="Use letters, numbers, underscores, dots or hyphens" placeholder="Choose a username"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">
+              <label htmlFor="
+----------------email
+--------------" className="block text-sm font-medium text-gray-300 mb-2">
                 Email
               </label>
-              <input
+              <input id="
+----------------email
+--------------"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -87,10 +95,14 @@ export function RegisterPage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">
+              <label htmlFor="
+----------------password
+--------------" className="block text-sm font-medium text-gray-300 mb-2">
                 Password
               </label>
-              <input
+              <input id="
+----------------password
+--------------"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -101,10 +113,14 @@ export function RegisterPage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">
+              <label htmlFor="
+----------------confirm-password
+--------------" className="block text-sm font-medium text-gray-300 mb-2">
                 Confirm Password
               </label>
-              <input
+              <input id="
+----------------confirm-password
+--------------"
                 type="password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
