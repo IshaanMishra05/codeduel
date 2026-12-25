@@ -44,6 +44,11 @@ export function Portal() {
           <stop offset="1" stopColor="#b193e7" />
         </linearGradient>
       </defs>
+      <g className="portal-contours" aria-hidden="true" fill="none">
+        {Array.from({length: 13}, (_, i) => <ellipse key={i}
+          cx={458 + i * 4} cy={66 - i * 1.5} rx={40 + i * 12} ry={21 + i * 6}
+          transform="rotate(-22 458 66)" stroke={i % 4 === 0 ? "#a78bfa" : "#65557e"} opacity={0.65 - i * 0.03} />)}
+      </g>
       <g fill="#e8e6e4">
         {letters.map(
           (c, i) =>
@@ -75,7 +80,7 @@ export function Portal() {
         </g>
       </g>
       <g fill="none" stroke="#ff9671" strokeWidth=".9">
-        <path d="M428 91Q488 124 534 79T496 28" strokeDasharray="2 3" />
+        <path className="orbit-signal" d="M428 91Q488 124 534 79T496 28" strokeDasharray="2 3" />
         <path d="m493 31 3-4 5 2" />
       </g>
       <g fill="#a78bfa">

@@ -658,3 +658,32 @@ button:disabled {
 }
 .mode-select,.judge-controls{display:flex;gap:14px;align-items:center;margin:15px 0}.mode-select select{padding:7px;border:1px solid var(--line);border-radius:4px}.judge-controls{padding:0 16px}.judge-controls output{font:13px var(--mono);color:var(--ice)}.outcome{padding:14px 20px;border-left:3px solid var(--lime);background:var(--surface)}.outcome a{color:var(--brand)}
 .case-editor fieldset{padding:12px;margin:8px 0;border:1px solid var(--line)}.case-editor label,.case-editor textarea{display:block}.case-editor textarea{color:var(--ink);background:var(--bg);padding:6px;width:100%}
+
+.search-trace {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr);
+  gap: clamp(24px, 6vw, 90px);
+  padding: 38px 0 50px;
+  align-items: center;
+}
+.trace-intro h2 { font-size: clamp(28px, 3vw, 46px); line-height: 1; letter-spacing: -.06em; }
+.trace-intro p { color: var(--muted); margin: 12px 0 18px; }
+.trace-targets { display: flex; flex-wrap: wrap; gap: 4px; }
+.trace-targets button { font: 13px var(--mono); min-width: 34px; min-height: 36px; border: 1px solid var(--line); color: var(--ink); background: transparent; }
+.trace-targets button[aria-pressed=true] { background: var(--lime); border-color: var(--lime); color: #161a11; }
+.trace-lane { --trace-color: var(--coral); margin: 12px 0; }
+.trace-lane + .trace-lane { --trace-color: var(--ice); }
+.trace-caption { display: flex; justify-content: space-between; font: 12px var(--mono); margin-bottom: 7px; }
+.trace-caption span { color: var(--trace-color); }
+.trace-strip { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
+.trace-strip span { text-align: center; padding: 8px 0; border-bottom: 2px solid var(--line); color: var(--muted); font: 13px var(--mono); }
+.trace-strip .visited, .trace-strip .found { color: var(--trace-color); border-color: currentColor; background: #211f26; }
+.trace-strip .found { color: var(--lime); font-weight: 700; }
+@media (prefers-reduced-motion: no-preference) {
+  .trace-strip .visited, .trace-strip .found { animation: probe-in .24s ease-out backwards; }
+  .portal-contours { transform: translateX(calc(var(--shift, 0px) * -2)); transition: transform .25s ease-out; }
+  .orbit-signal { animation: draw-orbit 1.8s ease-out 1; }
+  @keyframes probe-in { from { transform: translateY(3px); color: var(--muted); border-color: var(--line); background: transparent; } }
+  @keyframes draw-orbit { from { stroke-dashoffset: 50; opacity: 0; } }
+}
+@media (max-width: 720px) { .search-trace { grid-template-columns: 1fr; gap: 14px; } }

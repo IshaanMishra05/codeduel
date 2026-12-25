@@ -4,9 +4,9 @@ import {
   ArrowRight,
   Swords,
   Terminal,
-  GitBranch,
 } from "lucide-react";
 import { Portal } from "../components/Portal";
+import { SearchTrace } from "../components/SearchTrace";
 export function Landing() {
   return (
     <main className="landing">
@@ -15,7 +15,7 @@ export function Landing() {
           <span>
             <i /> THE COMPETITIVE CODE EDITOR
           </span>
-          <span>ARENA / INDEX</span>
+          <span>1v1 / SOLO</span>
         </div>
         <div className="board">
           <span className="mark tl">+</span>
@@ -26,9 +26,6 @@ export function Landing() {
           </span>
           <span className="verdict-art" aria-hidden="true">
             SAMPLE &nbsp; ✓ Accepted &nbsp; / &nbsp; +16 Elo
-          </span>
-          <span className="spec" aria-hidden="true">
-            FIG 01 — LETTER PORTAL
           </span>
         </div>
         <div className="pitch">
@@ -53,36 +50,7 @@ export function Landing() {
           </div>
         </div>
       </section>
-      <section className="paths">
-        <h2>Pick your workspace.</h2>
-        {[
-          [Swords, "Duel lobby", "Pair up on a shared problem.", "/duel"],
-          [
-            Terminal,
-            "Practice studio",
-            "Choose a problem and write a draft.",
-            "/practice",
-          ],
-          [
-            GitBranch,
-            "Leaderboard",
-            "Explore the player rankings.",
-            "/leaderboard",
-          ],
-        ].map(([Icon, title, desc, path]) => {
-          const I = Icon as typeof Terminal;
-          return (
-            <Link to={String(path)} key={String(path)}>
-              <I />
-              <div>
-                <strong>{String(title)}</strong>
-                <p>{String(desc)}</p>
-              </div>
-              <ArrowUpRight size={18} />
-            </Link>
-          );
-        })}
-      </section>
+      <SearchTrace />
     </main>
   );
 }
