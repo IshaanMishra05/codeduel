@@ -44,6 +44,7 @@ public class JudgeCasesController {
         .query(Long.class)
         .optional()
         .isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    db.sql("UPDATE problems SET ranked_generator=NULL WHERE id=?").param(id).update();
     db.sql("DELETE FROM judge_cases WHERE problem_id=?").param(id).update();
     for (Case c : cases)
       db.sql("INSERT INTO judge_cases(problem_id,input,expected) VALUES (?,?,?)")

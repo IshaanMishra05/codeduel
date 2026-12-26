@@ -9,45 +9,11 @@ from playwright.sync_api import sync_playwright, expect
 
 BASE=os.environ.get("CODEDUEL_URL","http://127.0.0.1:5173")
 shots=Path("docs/screenshots")
-solutions={
-    "Signal Streak":"""n=int(input())
-a=list(map(int,input().split()))
-best=cur=1
-for i in range(1,n):
-    cur=cur+1 if a[i]>a[i-1] else 1
-    best=max(best,cur)
-print(best)""",
-    "Bracket Relay":"""s=[]
-valid=True
-for c in input():
-    if c in '([': s.append(c)
-    elif not s or s.pop()!=('(' if c==')' else '['): valid=False; break
-print('VALID' if valid and not s else 'INVALID')""",
-    "Repeat Window":"""left=best=0
-last={}
-for i,c in enumerate(input()):
-    left=max(left,last.get(c,-1)+1)
-    last[c]=i
-    best=max(best,i-left+1)
-print(best)""",
-    "Cache Budget":"""b,n=map(int,input().split())
-a=list(map(int,input().split()))
-reach={0}
-for x in a: reach|={v+x for v in reach if v+x<=b}
-print(max(reach))""",
-    "Relay Hops":"""n,m,s,t=map(int,input().split())
-g=[[] for _ in range(n)]
-for _ in range(m):
-    a,b=map(int,input().split());g[a].append(b);g[b].append(a)
-q=[s];d={s:0}
-for u in q:
-    for v in g[u]:
-        if v not in d:d[v]=d[u]+1;q.append(v)
-print(d.get(t,-1))"""}
+from reference_solutions import solutions
 
 def api(path,token,data=None):
     req=urllib.request.Request(BASE+"/api"+path, data=None if data is None else json.dumps(data).encode(),
-        headers={"Content-Type":"application/json","Authorization":"Bearer "+token})
+        headers={"Content-Type":"application/json","Cookie":"__session="+token,"X-CodeDuel-Client":"1"})
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=60) as r:
         return json.load(r)
 
@@ -71,7 +37,10 @@ with sync_playwright() as pw:
             field.fill(value)
         p.get_by_role("button",name="Sign Up").click()
         expect(p.get_by_role("button",name="Find opponent")).to_be_enabled()
-        tokens.append(p.evaluate("localStorage.getItem('token')"))
+        assert p.evaluate("localStorage.getItem('token')") is None
+        cookie = next(c for c in p.context.cookies() if c["name"] == "__session")
+        assert cookie["httpOnly"] and cookie["sameSite"] == "Strict"
+        tokens.append(cookie["value"])
         p.get_by_label("Match type").select_option("ranked")
         p.get_by_role("button",name="Find opponent").click()
     expect(a.get_by_role("heading",name=names[1])).to_be_visible(timeout=15000)

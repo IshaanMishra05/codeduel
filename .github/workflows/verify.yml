@@ -29,6 +29,7 @@ jobs:
         with:
           node-version: '24'
       - run: ./mvnw verify
+      - run: python tests/generated_cases.py
       - run: npm ci && npm run lint && npm run build
         working-directory: frontend
       - run: pip install playwright && python -m playwright install --with-deps chromium

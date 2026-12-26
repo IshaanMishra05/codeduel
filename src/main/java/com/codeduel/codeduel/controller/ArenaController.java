@@ -1,6 +1,7 @@
 package com.codeduel.codeduel.controller;
 
 import com.codeduel.codeduel.service.RankedJudge;
+import com.codeduel.codeduel.service.RankedCases;
 import java.security.Principal;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -105,14 +106,18 @@ UPDATE duel_sessions SET guest_id=?,phase='ACTIVE',paired_at=now() WHERE id=(
               .update();
       if (ranked && created == 1) {
         var session = sessions(name).getFirst();
-        int snapshots =
-            db.sql(
-                    """
-INSERT INTO session_cases SELECT ?,id,input,expected FROM judge_cases WHERE problem_id=?
-""")
-                .param(session.id())
-                .param(session.problemId())
-                .update();
+        String generator = db.sql("SELECT COALESCE(ranked_generator,'') FROM problems WHERE id=? FOR SHARE")
+            .param(session.problemId()).query(String.class).single();
+        int snapshots = 0;
+        if (!generator.isEmpty()) {
+          for (var test : RankedCases.generate(generator)) {
+            db.sql("INSERT INTO session_cases(session_id,case_number,input,expected) VALUES(?,?,?,?)")
+                .param(session.id()).param(++snapshots).param(test.input()).param(test.expected()).update();
+          }
+        } else {
+          snapshots = db.sql("INSERT INTO session_cases SELECT ?,id,input,expected FROM judge_cases WHERE problem_id=?")
+              .param(session.id()).param(session.problemId()).update();
+        }
         if (snapshots == 0)
           throw new ResponseStatusException(HttpStatus.CONFLICT, "Test suite changed; retry");
       }

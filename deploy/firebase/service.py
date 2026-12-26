@@ -23,7 +23,7 @@ spring["env"] = [env("PGHOST", "127.0.0.1"), env("PGPORT", "5432"), env("PGDATAB
                  env("APP_ORIGIN", f"https://{project}.web.app"), env("SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE", "5"),
                  secret("PGPASSWORD", "codeduel-db-password"), secret("JWT_SECRET", "codeduel-jwt")]
 worker = container("judge", judge, 8090, "2Gi", "/ready")
-worker["env"] = [env("PORT", "8090")] + [secret(name, key) for name, key in [
+worker["env"] = [secret(name, key) for name, key in [
     ("JUDGE0_URL", "codeduel-judge-url"), ("JUDGE0_JAVA_ID", "codeduel-java-id"),
     ("JUDGE0_CPP_ID", "codeduel-cpp-id"), ("JUDGE0_TOKEN", "codeduel-judge-token")]]
 sql = container("sql", "gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.18.2", 5432, "256Mi")

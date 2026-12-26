@@ -7,7 +7,7 @@ import { LogIn } from 'lucide-react'
 
 export function LoginPage() {
   const navigate = useNavigate()
-  const { setUser, setToken, setIsLoading } = useAuthStore()
+  const { setUser, setIsLoading } = useAuthStore()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
@@ -23,12 +23,11 @@ export function LoginPage() {
     setIsLoading(true)
     try {
       const res = await authAPI.login(username, password)
-      setToken(res.data.token)
       setUser(res.data.user)
       toast.success(`Welcome back, ${res.data.user.username}!`)
       navigate('/duel')
     } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Login failed')
+      toast.error(error.response?.status === 429 ? 'Too many attempts. Try again in a minute.' : error.response?.data?.message || 'Login failed')
     } finally {
       setLoading(false)
       setIsLoading(false)

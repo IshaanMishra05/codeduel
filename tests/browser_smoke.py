@@ -89,8 +89,11 @@ with sync_playwright() as pw:
     b.screenshot(path=shots/"leaderboard.png",full_page=True)
     b.goto(base+"/admin")
     expect(b).to_have_url(base+"/")
+    prior_session = next(c["value"] for c in b.context.cookies() if c["name"] == "__session")
+    assert b.request.post(base + "/api/arena",data={}).status == 403
     b.get_by_role("button",name="Sign out").click()
     b.get_by_role("link",name="Sign in").click()
+    assert b.request.get(base+"/api/arena", headers={"Cookie":"__session="+prior_session}).status == 401
     b.screenshot(path=shots/"login.png",full_page=True)
     b.get_by_label("Username",exact=True).fill(names[1])
     b.get_by_label("Password",exact=True).fill("local-browser-test")

@@ -1,3 +1,5 @@
+import { authAPI } from "../services/api";
+import toast from "react-hot-toast";
 import { useState, useRef, useEffect } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Command, Search, ArrowUpRight, X } from "lucide-react";
@@ -10,7 +12,7 @@ const destinations = [
   ["Player profile", "/profile"],
 ];
 export function Shell() {
-  const { token, logout } = useAuthStore();
+  const { user } = useAuthStore();
   const [term, setTerm] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const nav = useNavigate(),
@@ -58,15 +60,15 @@ export function Shell() {
           ))}
         </nav>
         <div className="tools">
-          {token && <Link to="/profile">Profile</Link>}
+          {user && <Link to="/profile">Profile</Link>}
           <button onClick={open} aria-label="Open command palette">
             <Command size={15} /> K
           </button>
-          {token ? (
+          {user ? (
             <button
-              onClick={() => {
-                logout();
-                nav("/");
+              onClick={async () => {
+                try { await authAPI.signOut(); nav("/"); }
+                catch { toast.error("Sign out failed. Please retry."); }
               }}
             >
               Sign out

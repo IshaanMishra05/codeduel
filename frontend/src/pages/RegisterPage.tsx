@@ -7,7 +7,7 @@ import { UserPlus } from 'lucide-react'
 
 export function RegisterPage() {
   const navigate = useNavigate()
-  const { setUser, setToken, setIsLoading } = useAuthStore()
+  const { setUser, setIsLoading } = useAuthStore()
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -36,12 +36,11 @@ export function RegisterPage() {
     setIsLoading(true)
     try {
       const res = await authAPI.register(username, email, password)
-      setToken(res.data.token)
       setUser(res.data.user)
       toast.success(`Welcome to CodeDuel, ${res.data.user.username}!`)
       navigate('/duel')
     } catch (error: any) {
-      toast.error(error.response?.status === 409 ? 'Username or email already registered' : 'Registration failed. Check the fields and try again.')
+      toast.error(error.response?.status === 429 ? 'Too many sign-up attempts. Try again in a minute.' : error.response?.status === 409 ? 'Username or email already registered' : 'Registration failed. Check the fields and try again.')
     } finally {
       setLoading(false)
       setIsLoading(false)

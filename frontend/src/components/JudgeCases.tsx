@@ -40,8 +40,8 @@ export function JudgeCases({ id }: { id: string | number }) {
       ) : (
         <>
           <p>
-            Hidden tests · an empty suite excludes this problem from ranked
-            play.
+            Saving replaces the ranked suite for future matches. Use private cases.
+            An empty suite removes the problem from ranked play.
           </p>
           {cases.map((c, i) => (
             <fieldset key={i}>

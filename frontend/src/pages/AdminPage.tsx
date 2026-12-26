@@ -1,3 +1,4 @@
+import { authAPI } from "../services/api";
 import {JudgeCases} from "../components/JudgeCases"
 import { useEffect, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
@@ -26,7 +27,7 @@ const languageOptions: Array<FormState['language']> = ['JAVA', 'PYTHON', 'CPP']
 
 export function AdminPage() {
   const navigate = useNavigate()
-  const { user, logout } = useAuthStore()
+  const { user } = useAuthStore()
   const [form, setForm] = useState<FormState>(initialFormState)
   const [problems, setProblems] = useState<Problem[]>([])
   const [loading, setLoading] = useState(true)
@@ -115,9 +116,9 @@ export function AdminPage() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              logout()
-              navigate('/login')
+            onClick={async () => {
+              try { await authAPI.signOut(); navigate('/login') }
+              catch { toast.error('Sign out failed. Please retry.') }
             }}
             className="flex items-center gap-2 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white transition"
           >

@@ -3,10 +3,8 @@ import type { User } from '../types'
 
 interface AuthStore {
   user: User | null
-  token: string | null
   isLoading: boolean
   setUser: (user: User | null) => void
-  setToken: (token: string | null) => void
   setIsLoading: (loading: boolean) => void
   logout: () => void
 }
@@ -19,25 +17,24 @@ function storedPlayer(): User | null {
     return null
   }
 }
+// Earlier releases persisted a bearer token. Require one fresh sign-in on upgrade.
+if (localStorage.getItem('token')) {
+  localStorage.removeItem('user')
+  localStorage.removeItem('token')
+}
 const restored = storedPlayer()
 
 export const useAuthStore = create<AuthStore>((set) => ({
   user: restored,
-  token: restored ? localStorage.getItem('token') : null,
   isLoading: false,
   setUser: (user) => {
     set({ user })
     if (user) localStorage.setItem('user', JSON.stringify(user))
     else localStorage.removeItem('user')
   },
-  setToken: (token) => {
-    set({ token })
-    if (token) localStorage.setItem('token', token)
-    else localStorage.removeItem('token')
-  },
   setIsLoading: (loading) => set({ isLoading: loading }),
   logout: () => {
-    set({ user: null, token: null })
+    set({ user: null })
     localStorage.removeItem('user')
     localStorage.removeItem('token')
   },
