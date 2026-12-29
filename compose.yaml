@@ -12,8 +12,34 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
+  native:
+    build: judge/native
+    network_mode: none
+    ipc: none
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    # Supervisor only. Compiler and player processes run as separate unprivileged users.
+    cap_add: [SETUID, SETGID, KILL, CHOWN, DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    pids_limit: 64
+    cpus: 1
+    tmpfs: ["/work:rw,exec,nosuid,nodev,size=48m,mode=0755"]
+    volumes:
+      - native-socket:/run/codeduel
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /run/codeduel/native.sock"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
   judge:
     build: judge
+    depends_on:
+      native:
+        condition: service_healthy
+    volumes:
+      - native-socket:/run/codeduel:ro
     read_only: true
     tmpfs: ["/tmp:size=32m"]
     cap_drop: [ALL]
@@ -21,6 +47,7 @@ services:
     mem_limit: 768m
     pids_limit: 128
     environment:
+      NATIVE_SOCKET: /run/codeduel/native.sock
       JUDGE0_URL: ${JUDGE0_URL:-}
       JUDGE0_JAVA_ID: ${JUDGE0_JAVA_ID:-}
       JUDGE0_CPP_ID: ${JUDGE0_CPP_ID:-}
@@ -46,4 +73,5 @@ services:
     depends_on:
       - api
 volumes:
+  native-socket:
   duel-data:

@@ -1,0 +1,4 @@
+# Test overlay. The API receives a random loopback port, both workers stay private.
+services:
+  api:
+    ports: ["127.0.0.1::8080"]

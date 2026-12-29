@@ -1,4 +1,4 @@
-"""Private judge. Each test starts with a fresh, capability-limited WASI instance."""
+"""Private judge. Python uses WASI, Java and C++ use a separate execution provider."""
 import json
 import os
 import resource
@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import wasmtime as wasm
-import managed
+import providers
 
 config = wasm.Config()
 config.consume_fuel = True
@@ -80,7 +80,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        self.reply(200 if self.path == "/ready" else 404, {"languages": ["python", *managed.IDS]})
+        self.reply(200 if self.path == "/ready" else 404, {"languages": ["python", *providers.languages()]})
 
     def do_POST(self):
         if self.path != "/judge":
@@ -92,10 +92,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(503, {})
         try:
             req = json.loads(self.rfile.read(length))
-            if req["language"] not in ("python", *managed.IDS) or len(req["source"].encode()) > 32768 or not 1 <= len(req["cases"]) <= 12:
+            if req["language"] not in ("python", *providers.CONFIGURED) or len(req["source"].encode()) > 32768 or not 1 <= len(req["cases"]) <= 12:
                 return self.reply(400, {})
+            if req["language"] != "python" and req["language"] not in providers.languages():
+                return self.reply(503, {})
             verdict = (evaluate(req["source"], req["cases"]) if req["language"] == "python"
-                       else managed.evaluate(req["language"], req["source"], req["cases"]))
+                       else providers.evaluate(req["language"], req["source"], req["cases"]))
         except (KeyError, ValueError, TypeError):
             return self.reply(400, {})
         except Exception as error:
@@ -108,13 +110,10 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=tick, daemon=True).start()
-    assert evaluate("print(input())", [{"input": "ready\n", "expected": "ready"}]) == "ACCEPTED"
-    probes = {
-        "java": 'public class Main { public static void main(String[] args) { System.out.println("ready"); } }',
-        "cpp": '#include <iostream>\nint main() { std::cout << "ready"; }',
-    }
-    for language in managed.IDS:
-        for expected, verdict in (("ready", "ACCEPTED"), ("different", "WRONG_ANSWER")):
-            if managed.evaluate(language, probes[language], [{"input": "", "expected": expected}]) != verdict:
-                raise RuntimeError(f"{language} judge failed its {verdict} startup check")
+    if evaluate("print(input())", [{"input": "ready\n", "expected": "ready"}]) != "ACCEPTED":
+        raise RuntimeError("Python startup check failed")
+    for language in providers.CONFIGURED:
+        providers.probe(language)
+    if providers.CONFIGURED:
+        threading.Thread(target=providers.recover, args=(slots,), daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", 8090))), Handler).serve_forever()
