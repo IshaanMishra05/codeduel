@@ -1,6 +1,5 @@
 package com.codeduel.codeduel.security;
 
-import com.codeduel.codeduel.entity.User;
 import com.codeduel.codeduel.repository.UserRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -37,10 +36,10 @@ public class JwtFilter extends OncePerRequestFilter {
 
         String authHeader = request.getHeader("Authorization");
 
-        String username = null;
+        Long playerId = null;
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             try {
-                username = jwtService.extractUsername(authHeader.substring(7));
+                playerId = jwtService.extractPlayerId(authHeader.substring(7));
             } catch (io.jsonwebtoken.JwtException | IllegalArgumentException invalid) {
                 // Spring rejects unauthenticated callers on protected routes.
             }
@@ -56,11 +55,11 @@ public class JwtFilter extends OncePerRequestFilter {
                 response.setStatus(HttpServletResponse.SC_FORBIDDEN);
                 return;
             }
-            username = browserSession.username(token).orElse(null);
+            playerId = browserSession.playerId(token).orElse(null);
         }
 
-        if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            userRepository.findByUsername(username).ifPresent(user -> {
+        if (playerId != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+            userRepository.findById(playerId).ifPresent(user -> {
                 var authorities = List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()));
                 SecurityContextHolder.getContext().setAuthentication(
                         new UsernamePasswordAuthenticationToken(user.getUsername(), null, authorities));

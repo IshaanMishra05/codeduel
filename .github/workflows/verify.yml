@@ -1,8 +1,11 @@
 name: Verify CodeDuel
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:16
@@ -19,15 +22,19 @@ jobs:
       PGPASSWORD: test
       JWT_SECRET: disposable-ci-test-key-at-least-thirty-two-bytes
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - run: ./mvnw verify
       - run: python tests/generated_cases.py
       - run: npm ci && npm run lint && npm run build
@@ -39,7 +46,18 @@ jobs:
           (cd judge && python install_runtime.py && python -u server.py) > /tmp/judge.log 2>&1 &
           java -jar target/codeduel-0.0.1-SNAPSHOT.jar > /tmp/api.log 2>&1 &
           (cd frontend && npm run preview -- --port 5173) > /tmp/web.log 2>&1 &
-          for i in {1..60}; do curl -fsS http://localhost:5173/api/problems && break; sleep 1; done
-          for i in {1..90}; do curl -fsS http://localhost:8090/ready && break; sleep 1; done
+          wait_for_service() {
+            for attempt in $(seq 1 "$2"); do
+              if curl --fail --silent --max-time 3 --output /dev/null "$1"; then
+                return 0
+              fi
+              sleep 1
+            done
+            echo "::error::Service failed its readiness check at $1"
+            tail -n 40 /tmp/api.log /tmp/web.log /tmp/judge.log
+            return 1
+          }
+          wait_for_service http://127.0.0.1:5173/api/problems 60
+          wait_for_service http://127.0.0.1:8090/ready 90
           python tests/ranked_browser.py
           python tests/browser_smoke.py

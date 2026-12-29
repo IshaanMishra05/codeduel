@@ -40,7 +40,7 @@ public class UserService {
                 org.springframework.http.HttpStatus.CONFLICT, "Username or email already registered", e);
         }
 
-        String token = jwtService.generateToken(user.getUsername());
+        String token = jwtService.generateToken(user.getId());
         return new AuthResponse(token, toUserResponse(user));
     }
 
@@ -52,7 +52,7 @@ public class UserService {
             throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Invalid credentials");
         }
 
-        String token = jwtService.generateToken(user.getUsername());
+        String token = jwtService.generateToken(user.getId());
         return new AuthResponse(token, toUserResponse(user));
     }
 

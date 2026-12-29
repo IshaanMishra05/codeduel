@@ -1,6 +1,6 @@
 # CodeDuel
 
-Two developers, one problem and two private editors. CodeDuel currently supports **ranked duels, casual pairing and judged solo practice**. A layered SVG wordmark anchors the public landing page. The coding workspace loads Monaco only when a player opens a problem.
+Two developers, one problem and two private editors. CodeDuel currently supports **ranked duels, casual pairing and judged solo practice**. The animated wordmark pairs custom SVG letters with a ribbed portal rendered offline. The coding workspace loads Monaco only when a player opens a problem.
 
 ![CodeDuel landing page](docs/screenshots/landing.png)
 
@@ -14,15 +14,15 @@ printf 'PGPASSWORD=%s\nJWT_SECRET=%s\n' "$(openssl rand -hex 24)" "$(openssl ran
 docker compose up --build
 ```
 
-Open **http://localhost:5173**. The default match type is Ranked. Choose **Practice Solo** to use the editor immediately. For pairing, register two accounts in independent browser profiles, choose **Find a Duel**, then **Find opponent** in each. Visit **Profile** for the activity heatmap and session replay. Use Ctrl+K or Cmd+K to navigate. Queue entries expire after five minutes. An active session closes after one hour or when either player ends it.
+Open **http://localhost:5173**. The default match type is Ranked. Choose **Practice Solo** to use the editor immediately. For pairing, register two accounts in independent browser profiles, choose **Find a Duel**, then **Find opponent** in each. Visit **Profile** for activity, ranked performance and session replay. Use Ctrl+K or Cmd+K to navigate. Queue entries expire after five minutes. An active session closes after one hour or when either player ends it.
 
 The local Compose configuration binds the frontend to loopback and keeps the API and database on the private Compose network. Public deployment requires an HTTPS ingress, the external origin in `APP_ORIGIN`, and persistent PostgreSQL storage. Set a stable secret before deploying. Rotating it expires existing tokens.
 
 ### Run without Docker
 
-Use JDK 21, Maven Wrapper, PostgreSQL 16 and Node 24. Create a local database and a user with permission to migrate that database. Export `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` and `JWT_SECRET`. The signing secret must contain at least 32 bytes. Run `./mvnw spring-boot:run` in the root. In a second terminal run `cd frontend && npm ci && npm run dev`. Open http://localhost:5173. The Vite server proxies /api to the backend on port 8080. For 127.0.0.1 access set `APP_ORIGIN=http://127.0.0.1:5173` in the backend environment.
+Use JDK 21, Maven Wrapper, PostgreSQL 16 and Node 24. Start the [private Python worker](docs/RANKED.md#worker-setup) for ranked matches and solo submissions. Create a local database and a user with permission to migrate that database. Export `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` and `JWT_SECRET`. The signing secret must contain at least 32 bytes. Run `./mvnw spring-boot:run` in the root. In a second terminal run `cd frontend && npm ci && npm run dev`. Open http://localhost:5173. The Vite server proxies /api to the backend on port 8080. For 127.0.0.1 access set `APP_ORIGIN=http://127.0.0.1:5173` in the backend environment.
 
-### Features in this branch
+### Player experience
 
 | Experience | Source of truth |
 | --- | --- |
@@ -31,14 +31,17 @@ Use JDK 21, Maven Wrapper, PostgreSQL 16 and Node 24. Create a local database an
 | Replay | Recorded queue, pairing and closure timestamps |
 | Leaderboard and public profiles | Persisted player rating, wins, losses and match count |
 | Activity heatmap and paired-programmer achievement | Actual paired sessions over a rolling 84-day UTC window |
-| Shareable profile and achievement image | Public player URL and locally rendered PNG |
+| Ranked problem map and language usage | Graded attempts in completed ranked duels. Pre-tracking attempts have no language label. |
+| Shareable profiles, results and achievements | Public profile links and locally rendered PNGs |
 | Admin catalogue creation and deletion | Server-checked administrator role |
 
 | Paired workspace | Player profile |
 | --- | --- |
 | ![Two-player workspace](docs/screenshots/paired.png) | ![Player profile and replay](docs/screenshots/profile.png) |
 
-Downloaded achievement images can be edited and serve as share graphics. A profile URL points to current persisted activity.
+[Mobile landing](docs/screenshots/mobile.png) · [Practice](docs/screenshots/library.png) · [Editor](docs/screenshots/studio.png) · [Lobby](docs/screenshots/lobby.png) · [Ranked performance](docs/screenshots/ranked-profile.png) · [Standings](docs/screenshots/leaderboard.png)
+
+The screenshots come from browser tests with disposable accounts. Exported cards are editable graphics. Public profile links show current database records. See the [release assessment](docs/RELEASE-REVIEW.md) before connecting a public service.
 
 ## Architecture
 
@@ -53,7 +56,7 @@ stateDiagram-v2
   CLOSED --> [*]
 ```
 
-In ranked mode a verified accepted solution or a confirmed forfeit records the winner. A transaction-scoped PostgreSQL advisory lock serializes queue entry, cancellation and expiry across instances. A repeated join first returns the player's existing session. The second player claims the oldest waiting session. Session closure checks authenticated membership. Client animation and elapsed time have no authority over these transitions. The client refreshes the authoritative state every three seconds. A sleeping tab or network interruption can delay the display.
+In ranked mode a verified accepted solution or a confirmed forfeit records the winner. A transaction-scoped PostgreSQL advisory lock serializes queue entry and cancellation across instances. Polls check expiry for the caller without taking the global matchmaking lock. A repeated join first returns the player's existing session. The second player claims the oldest waiting session. A late cancellation cannot forfeit a ranked match. The client confirms forfeiture before posting to the dedicated endpoint. Client animation and elapsed time have no authority over these transitions. The client refreshes the authoritative state every three seconds. A sleeping tab or network interruption can delay the display.
 
 `duel_sessions` references two users and one published problem. Legacy tables for matches, match players, submissions and test cases are retained for existing installations. The public UI uses the new session API. Sessions preserve history by referencing the problem, so an in-use problem may not be deleted.
 
@@ -67,19 +70,21 @@ Java and C++ execution require a configured Judge0 service. See [ranked setup an
 
 ### Migrations and recovery
 
-Flyway V1 defines the supported legacy schema, V2 adds sessions, V3 installs five original practice problems, V4 adds ranked results and V5 freezes test suites per session. Hibernate validates the schema at startup. Flyway baselines an existing non-empty database at version zero. Rehearse adoption on a restored copy first. Custom constraints or divergent production schemas need separate review.
+Flyway V1 defines the supported legacy schema, V2 adds sessions, V3 installs five original practice problems, V4 adds ranked results and V5 freezes test suites per session. V6 and V7 add generated cases, authentication limits and revocable browser sessions. V8 indexes lobby membership. V9 records the language of new ranked attempts. Hibernate validates the schema at startup. Flyway baselines an existing non-empty database at version zero. Rehearse adoption on a restored copy first. Custom constraints or divergent production schemas need separate review.
 
 Back up with `pg_dump -Fc -f codeduel.dump "$DATABASE_URL"`. Restore to a separate empty database with `pg_restore --exit-on-error --no-owner -d "$RESTORE_URL" codeduel.dump`. Verify readiness, login, problem count and representative player records before switching traffic. Keep the database volume and backups when replacing application containers.
 
 ### API and tests
 
-See [the API contract](docs/openapi.yaml), [engineering notes](docs/ENGINEERING.md) and [release record](PROGRESS.md). Archived setup documents from main describe the earlier application. Use this README for this branch.
+See [the API contract](docs/openapi.yaml), [engineering notes](docs/ENGINEERING.md) and [release record](PROGRESS.md). Archived setup documents describe an earlier application.
 
 ```sh
 ./mvnw verify
 cd frontend && npm ci && npm run lint && npm run build
 ```
 
-Use a dedicated disposable PostgreSQL database for tests. Start the backend and frontend preview, then from the repository root run `python -m pip install playwright`, `python -m playwright install chromium` and `python tests/browser_smoke.py`. Set CHROMIUM_PATH only when using an installed Chromium executable. The smoke test registers disposable players and writes real screenshots under docs/screenshots. GitHub Actions is configured to run both builds and the browser scenario.
+Browser sessions use a revocable HttpOnly cookie. API bearer tokens now identify players by permanent database ID. API clients with older username-based tokens must sign in again after this upgrade.
+
+Use a dedicated disposable PostgreSQL database for tests. Start the backend and frontend preview, then from the repository root run `python -m pip install playwright`, `python -m playwright install chromium` then `python tests/ranked_browser.py` and `python tests/browser_smoke.py` with the worker running. Set CHROMIUM_PATH only when using an installed Chromium executable. The smoke test registers disposable players and writes real screenshots under docs/screenshots. GitHub Actions is configured to run both builds and the browser scenario.
 
 Firebase deployment instructions are in [docs/FIREBASE.md](docs/FIREBASE.md).

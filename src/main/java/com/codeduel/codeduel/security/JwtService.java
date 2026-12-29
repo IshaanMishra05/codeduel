@@ -21,36 +21,27 @@ public class JwtService {
         return Keys.hmacShaKeyFor(secret.getBytes());
     }
 
-    public String generateToken(String username) {
+    // Handles can be reused after account deletion. Only accept tokens issued for a stable player ID.
+    private static final String ISSUER = "codeduel-api";
+
+    public String generateToken(long playerId) {
         return Jwts.builder()
-                .subject(username)
+                .issuer(ISSUER)
+                .subject(Long.toString(playerId))
                 .issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + expirationMs))
                 .signWith(getKey())
                 .compact();
     }
 
-    public String extractUsername(String token) {
-        return Jwts.parser()
+    public long extractPlayerId(String token) {
+        var claims = Jwts.parser()
                 .verifyWith(getKey())
+                .requireIssuer(ISSUER)
                 .build()
                 .parseSignedClaims(token)
-                .getPayload()
-                .getSubject();
-    }
-
-    public boolean isTokenValid(String token, String username) {
-        String extractedUsername = extractUsername(token);
-        return extractedUsername.equals(username) && !isTokenExpired(token);
-    }
-
-    private boolean isTokenExpired(String token) {
-        Date expiration = Jwts.parser()
-                .verifyWith(getKey())
-                .build()
-                .parseSignedClaims(token)
-                .getPayload()
-                .getExpiration();
-        return expiration.before(new Date());
+                .getPayload();
+        if (claims.getExpiration() == null) throw new IllegalArgumentException("Missing expiry");
+        return Long.parseLong(claims.getSubject());
     }
 }

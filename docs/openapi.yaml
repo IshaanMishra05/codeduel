@@ -1,8 +1,12 @@
 openapi: 3.1.0
 info:
   title: CodeDuel
-  version: 1.1.0
-  description: Practice, ranked and casual arenas, player statistics and administration.
+  version: 1.2.0
+  description: |
+    Practice, ranked and casual arenas, player statistics and administration.
+    API clients use a bearer token. The browser sends X-CodeDuel-Client with value 1
+    on login or signup to receive an HttpOnly cookie and must send the same header
+    on all state-changing requests made with that cookie.
 servers:
 - url: /api
 paths:
@@ -53,6 +57,19 @@ paths:
               required:
               - username
               - password
+  /auth/logout:
+    post:
+      summary: Revoke the browser session and clear the cookie
+      parameters:
+      - in: header
+        name: X-CodeDuel-Client
+        required: true
+        schema: {type: string, const: '1'}
+      responses:
+        '204':
+          description: Signed out
+        '403':
+          description: Browser request header required
   /problems:
     get:
       summary: Browse published problems
@@ -80,6 +97,7 @@ paths:
           description: Access denied
       security:
       - bearer: []
+      - browser: []
       requestBody:
         required: true
         content:
@@ -114,6 +132,7 @@ paths:
           description: Access denied
       security:
       - bearer: []
+      - browser: []
   /users/leaderboard:
     get:
       summary: Retrieve player standings
@@ -159,6 +178,7 @@ paths:
           description: Access denied
       security:
       - bearer: []
+      - browser: []
     post:
       summary: Enter or resume a session
       responses:
@@ -174,6 +194,7 @@ paths:
           description: Access denied
       security:
       - bearer: []
+      - browser: []
       parameters:
       - in: query
         name: ranked
@@ -187,8 +208,32 @@ paths:
       required: true
       schema: *id002
     delete:
-      summary: Cancel waiting, end casual, or forfeit an active ranked match
+      summary: Cancel a search or end a casual session
       responses:
+        '200':
+          description: Cancellation processed
+        '409':
+          description: Already paired in a ranked duel. Ratings remain unchanged.
+        '401':
+          description: Authentication required
+        '403':
+          description: Access denied
+      security:
+      - bearer: []
+      - browser: []
+  /arena/{id}/forfeit:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema: *id002
+    post:
+      summary: Forfeit an active ranked duel and award the opponent a win
+      responses:
+        '409':
+          description: No active ranked duel
+        '404':
+          description: Match unavailable
         '200':
           description: Success
         '401':
@@ -197,6 +242,7 @@ paths:
           description: Access denied
       security:
       - bearer: []
+      - browser: []
   /health/ready:
     get:
       summary: Check database readiness
@@ -220,6 +266,7 @@ paths:
       summary: Judge a solution against hidden cases
       security:
       - bearer: []
+      - browser: []
       requestBody:
         required: true
         content:
@@ -263,6 +310,7 @@ paths:
       summary: Judge a solution against hidden cases
       security:
       - bearer: []
+      - browser: []
       requestBody:
         required: true
         content:
@@ -300,6 +348,7 @@ paths:
       summary: Read hidden suite as administrator
       security:
       - bearer: []
+      - browser: []
       responses:
         '200':
           description: Private input/expected cases
@@ -307,6 +356,7 @@ paths:
       summary: Replace suite for future matches
       security:
       - bearer: []
+      - browser: []
       requestBody:
         content:
           application/json:
@@ -328,6 +378,10 @@ paths:
           description: Saved
 components:
   securitySchemes:
+    browser:
+      type: apiKey
+      in: cookie
+      name: __session
     bearer:
       type: http
       scheme: bearer
@@ -354,7 +408,9 @@ components:
     Auth:
       type: object
       properties:
-        token: *id001
+        token:
+          type: [string, 'null']
+          description: Null for browser cookie sessions
         user:
           $ref: '#/components/schemas/Player'
       required:
@@ -395,7 +451,9 @@ components:
       type: object
       properties:
         id: *id002
-        problemId: *id002
+        problemId:
+          type: [integer, 'null']
+          description: Hidden until an opponent has joined
         phase:
           enum:
           - WAITING
@@ -469,6 +527,29 @@ components:
             required:
             - day
             - sessions
+        challenges:
+          type: array
+          maxItems: 8
+          description: Most attempted problems in completed ranked duels
+          items:
+            type: object
+            properties:
+              id: *id002
+              title: *id001
+              attempts: *id002
+              solves: *id002
+            required: [id, title, attempts, solves]
+        languages:
+          type: array
+          description: Graded attempts with a recorded language in completed ranked duels
+          items:
+            type: object
+            properties:
+              name: *id001
+              attempts: *id002
+            required: [name, attempts]
       required:
       - player
       - activity
+      - challenges
+      - languages

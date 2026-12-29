@@ -45,12 +45,12 @@ public class BrowserSession {
         return cookie(token);
     }
 
-    Optional<String> username(String token) {
+    Optional<Long> playerId(String token) {
         if (token.length() != 36) return Optional.empty();
         return db.sql("""
-            SELECT u.username FROM users u JOIN browser_sessions s ON s.user_id=u.id
+            SELECT s.user_id FROM browser_sessions s
             WHERE s.token_hash=sha256(convert_to(?,'UTF8')) AND s.expires_at > now()
-            """).param(token).query(String.class).optional();
+            """).param(token).query(Long.class).optional();
     }
 
     public String clear(HttpServletRequest request) {

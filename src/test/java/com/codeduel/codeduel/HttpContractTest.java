@@ -26,10 +26,10 @@ class HttpContractTest {
     @Test
     void publicAndPrivateRoutesRespectIdentityAndRole() throws Exception {
         String name="http-test-"+UUID.randomUUID();
-        db.sql("INSERT INTO users(username,email,password,role) VALUES (?,?,?,?)")
-            .param(name).param(name+"@example.test").param("unused").param("PLAYER").update();
+        long playerId=db.sql("INSERT INTO users(username,email,password,role) VALUES (?,?,?,?) RETURNING id")
+            .param(name).param(name+"@example.test").param("unused").param("PLAYER").query(Long.class).single();
         try {
-            String token=tokens.generateToken(name);
+            String token=tokens.generateToken(playerId);
             assertEquals(204,get("/api/health/ready",null).statusCode());
             assertEquals(200,get("/api/problems",null).statusCode());
             assertEquals(404,get("/api/problems/-1",null).statusCode());
@@ -50,6 +50,12 @@ class HttpContractTest {
                 assertTrue(get(path,token).body().contains("49"));
                 assertFalse(get("/api/problems/"+problem,null).body().contains("expected"));
             } finally { db.sql("DELETE FROM problems WHERE id=?").param(problem).update(); }
+            db.sql("DELETE FROM users WHERE id=?").param(playerId).update();
+            long replacement=db.sql("INSERT INTO users(username,email,password,role) VALUES (?,?,?,?) RETURNING id")
+                .param(name).param(name+"@example.test").param("unused").param("PLAYER").query(Long.class).single();
+            assertNotEquals(playerId, replacement);
+            assertEquals(401,get("/api/arena",token).statusCode());
+            assertEquals(200,get("/api/arena",tokens.generateToken(replacement)).statusCode());
         } finally {
             db.sql("DELETE FROM users WHERE username=?").param(name).update();
         }
