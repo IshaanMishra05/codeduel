@@ -14,11 +14,13 @@ const destinations = [
 export function Shell() {
   const { user } = useAuthStore();
   const [term, setTerm] = useState("");
+  const [selected, setSelected] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const nav = useNavigate(),
     location = useLocation();
   const open = () => {
     setTerm("");
+    setSelected(0);
     dialog.current?.showModal();
   };
   useEffect(() => {
@@ -33,6 +35,7 @@ export function Shell() {
     return () => window.removeEventListener("keydown", key);
   }, []);
   useEffect(() => {
+    window.scrollTo(0, 0);
     dialog.current?.close();
   }, [location.key]);
   const items = destinations.filter(([label]) =>
@@ -42,13 +45,9 @@ export function Shell() {
     <>
       <header className="top">
         <Link className="brand" to="/">
-          <svg viewBox="0 0 40 32" aria-hidden="true">
-            <path
-              d="m15 3-12 13 12 13M25 3l12 13-12 13M23 6l-7 20"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="5"
-            />
+          <svg viewBox="0 0 40 34" aria-hidden="true">
+            <path fill="currentColor" d="M14 1h10L10 17l8 9-5 6L0 17z" />
+            <path fill="#d6c6ff" d="M26 33H16l14-16-8-9 5-6 13 15z" />
           </svg>
           CodeDuel
         </Link>
@@ -60,39 +59,65 @@ export function Shell() {
           ))}
         </nav>
         <div className="tools">
-          {user && <Link to="/profile">Profile</Link>}
-          <button onClick={open} aria-label="Open command palette">
-            <Command size={15} /> K
+          {user && (
+            <Link className="profile-link" to="/profile">
+              Profile
+            </Link>
+          )}
+          <button
+            className="command"
+            onClick={open}
+            aria-label="Open command palette"
+            aria-keyshortcuts="Control+k Meta+k"
+          >
+            <Search size={17} />
+            <kbd>
+              <Command size={12} /> K
+            </kbd>
           </button>
           {user ? (
             <button
+              className="sign"
               onClick={async () => {
-                try { await authAPI.signOut(); nav("/"); }
-                catch { toast.error("Sign out failed. Please retry."); }
+                try {
+                  await authAPI.signOut();
+                  nav("/");
+                } catch {
+                  toast.error("Sign out failed. Please retry.");
+                }
               }}
             >
               Sign out
             </button>
           ) : (
-            <Link to="/login">
+            <Link className="sign" to="/login">
               Sign in <ArrowUpRight size={15} />
             </Link>
           )}
         </div>
       </header>
-      <dialog ref={dialog} className="palette">
+      <dialog ref={dialog} className="palette" aria-label="Quick navigation">
         <div>
           <Search />
           <input
             aria-label="Search commands"
             autoFocus
             value={term}
-            onChange={(e) => setTerm(e.target.value)}
+            onChange={(e) => {
+              setTerm(e.target.value);
+              setSelected(0);
+            }}
             placeholder="Jump to a workspace…"
             onKeyDown={(e) => {
-              if (e.key === "Enter" && items[0]) {
+              if (!items.length) return;
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const step = e.key === "ArrowDown" ? 1 : -1;
+                setSelected((selected + step + items.length) % items.length);
+              }
+              if (e.key === "Enter" && items[selected]) {
                 dialog.current?.close();
-                nav(items[0][1]);
+                nav(items[selected][1]);
               }
             }}
           />
@@ -103,8 +128,17 @@ export function Shell() {
             <X />
           </button>
         </div>
-        {items.map(([label, path]) => (
-          <Link key={path} to={path}>
+        <span className="sr-only" role="status">
+          {items[selected]?.[0]}
+        </span>
+        {items.map(([label, path], index) => (
+          <Link
+            key={path}
+            to={path}
+            data-current={selected === index}
+            onMouseMove={() => setSelected(index)}
+            onFocus={() => setSelected(index)}
+          >
             {label}
             <ArrowUpRight size={16} />
           </Link>
