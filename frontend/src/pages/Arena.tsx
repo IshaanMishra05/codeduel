@@ -1,3 +1,8 @@
+import { Avatar } from "../components/Avatar";
+import { ShareCard } from "../components/ShareCard";
+import { Swords, ArrowUpRight, ScanLine } from "lucide-react";
+import { useJudge, displayLanguage } from "../services/useJudge";
+import "./Arena.css";
 import { isAxiosError } from "axios";
 import { SessionReplay } from "../components/SessionReplay";
 import { useEffect, useState } from "react";
@@ -19,31 +24,6 @@ export interface Session {
   queuedAt: string;
   pairedAt: string | null;
   endedAt: string | null;
-}
-export function Avatar({ name }: { name: string }) {
-  let h = 0;
-  for (const ch of name) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
-  return (
-    <svg className="avatar" aria-hidden="true" viewBox="0 0 48 48">
-      <rect width="48" height="48" fill="#292332" />
-      {Array.from({ length: 9 }, (_, i) => (
-        <path
-          key={i}
-          transform={
-            "translate(" +
-            (i % 3) * 16 +
-            " " +
-            Math.floor(i / 3) * 16 +
-            ") rotate(" +
-            ((h >>> (i * 2)) % 4) * 90 +
-            " 8 8)"
-          }
-          d="M1 1H15L1 15Z"
-          fill={["#a78bfa", "#ff9671", "#7dd3fc"][(h + i) % 3]}
-        />
-      ))}
-    </svg>
-  );
 }
 export function Arena({ profile = false }: { profile?: boolean }) {
   const [ranked, setRanked] = useState(true);
@@ -78,6 +58,7 @@ export function Arena({ profile = false }: { profile?: boolean }) {
     };
   }, [version]);
   const current = history[0]?.phase === "CLOSED" ? undefined : history[0];
+  const languages = useJudge(!profile && !current);
   async function act() {
     if (
       current?.ranked &&
@@ -98,9 +79,11 @@ export function Arena({ profile = false }: { profile?: boolean }) {
       setVersion((n) => n + 1);
     } catch (error) {
       if (current && isAxiosError(error) && error.response?.status === 409) {
-        setNotice(current.phase === "WAITING"
-          ? "An opponent joined before you cancelled. Your duel is active."
-          : "This match has already ended.");
+        setNotice(
+          current.phase === "WAITING"
+            ? "An opponent joined before you cancelled. Your duel is active."
+            : "This match has already ended.",
+        );
         setVersion((n) => n + 1);
         return;
       }
@@ -113,105 +96,198 @@ export function Arena({ profile = false }: { profile?: boolean }) {
   }
   const other =
     current?.host === user?.username ? current?.guest : current?.host;
+  const active = current?.phase === "ACTIVE";
+  const mode = (current?.ranked ?? ranked) ? "Ranked" : "Casual";
+  const last = history[0];
+  const won = last?.winner === user?.username;
+  const score =
+    last?.ratingDelta == null
+      ? ""
+      : (won ? "+" : "−") + last.ratingDelta + " Elo";
+  const action = (
+    <button
+      className={current ? "secondary" : "primary"}
+      disabled={busy || !ready || (!current && ranked && !languages?.length)}
+      onClick={act}
+    >
+      {!current && <Swords size={17} aria-hidden="true" />}
+      {!ready
+        ? "Syncing lobby…"
+        : busy
+          ? "Saving…"
+          : active
+            ? current.ranked
+              ? "Forfeit match"
+              : "End session"
+            : current
+              ? "Cancel search"
+              : "Find opponent"}
+    </button>
+  );
   return (
     <>
       {profile && <Profile id={String(user?.id)} />}
-      <main className={current && !profile ? "page in-session" : "page"}>
-        <small>
-          ARENA /{" "}
-          {profile
-            ? "PLAYER"
-            : (current?.ranked ?? ranked)
-              ? "RANKED"
-              : "UNRANKED"}
-        </small>
-        {!profile && (
-          <>
-            <h1>
-              Duel lobby<span>.</span>
-            </h1>
-            {!current && (
-              <label className="mode-select">
-                Match type{" "}
-                <select
-                  value={ranked ? "ranked" : "casual"}
-                  onChange={(e) => setRanked(e.target.value === "ranked")}
-                >
-                  <option value="casual">Casual</option>
-                  <option value="ranked">Ranked</option>
-                </select>
-              </label>
-            )}
-            <p>
-              {current?.phase === "ACTIVE"
-                ? "Both players share the same problem. Drafts stay private."
-                : current
-                  ? "Looking for a second developer. Your place is held for five minutes."
-                  : ranked
-                    ? "The first verified solution wins. A forfeit awards the opponent the win."
-                    : "Share a problem with another developer in an unrated session."}
-            </p>
-            {other && (
-              <div className="reveal">
-                <Avatar name={other} />
-                <div>
-                  <small>YOUR OPPONENT</small>
-                  <h2>{other}</h2>
+      <main
+        className={
+          active && !profile
+            ? "live-match"
+            : profile
+              ? "page personal-history"
+              : "page arena"
+        }
+      >
+        {!profile &&
+          (active ? (
+            <header className="match-bar">
+              <small>
+                {mode} / #{current.id}
+              </small>
+              {other && (
+                <div className="reveal" key={current.id}>
+                  <Avatar name={other} />
+                  <div>
+                    <small>OPPONENT</small>
+                    <h2>{other}</h2>
+                  </div>
+                </div>
+              )}
+              {action}
+            </header>
+          ) : (
+            <section className={"lobby" + (current ? " waiting" : "")}>
+              <div>
+                <small>ARENA / {mode.toUpperCase()}</small>
+                <h1>
+                  {current ? "Finding a rival" : "Duel lobby"}
+                  <span>.</span>
+                </h1>
+                <p>
+                  {current
+                    ? "Searching for another player. Your spot is held for five minutes."
+                    : ranked
+                      ? "First to pass all tests wins Elo. Forfeiting gives your opponent the win."
+                      : "Solve the same problem side by side. No rating changes, just private drafts."}
+                </p>
+                <div className="lobby-actions">
+                  {!current && (
+                    <select
+                      aria-label="Match type"
+                      value={ranked ? "ranked" : "casual"}
+                      onChange={(e) => setRanked(e.target.value === "ranked")}
+                    >
+                      <option value="ranked">Ranked</option>
+                      <option value="casual">Casual</option>
+                    </select>
+                  )}
+                  {action}
+                </div>
+                {!current && ranked && (
+                  <p role="status" className="availability">
+                    {!languages
+                      ? "Checking judge availability…"
+                      : languages.length
+                        ? "Judging available · " +
+                          languages.map(displayLanguage).join(", ")
+                        : "Judge offline. Switch to Casual or try again shortly."}
+                  </p>
+                )}
+              </div>
+              <div className="pairing">
+                <svg viewBox="0 0 400 210" aria-hidden="true" fill="none">
+                  {Array.from({ length: 15 }, (_, i) => (
+                    <ellipse
+                      key={i}
+                      cx="200"
+                      cy="105"
+                      rx={184 - i * 2}
+                      ry={76 - i * 3}
+                      stroke="currentColor"
+                      opacity={0.12 + 0.027 * i}
+                      transform={`rotate(${i * 2.3 - 17} 200 105)`}
+                    />
+                  ))}
+                </svg>
+                <div className="versus">
+                  <div>
+                    <Avatar name={user?.username ?? ""} />
+                    <strong>{user?.username}</strong>
+                  </div>
+                  <b>VS</b>
+                  <div>
+                    <span>
+                      <ScanLine size={26} />
+                    </span>
+                    <strong>{current ? "Searching…" : "Opponent"}</strong>
+                  </div>
                 </div>
               </div>
-            )}
-            <button className="primary" disabled={busy || !ready} onClick={act}>
-              {!ready
-                ? "Syncing lobby…"
-                : busy
-                  ? "Saving…"
-                  : current?.phase === "ACTIVE"
-                    ? current.ranked
-                      ? "Forfeit match"
-                      : "End session"
-                    : current
-                      ? "Cancel search"
-                      : "Find opponent"}
-            </button>
-          </>
-        )}
+            </section>
+          ))}
         {notice && <p role="alert">{notice}</p>}
-        {!current && history[0]?.winner && (
-          <div className="outcome">
-            <h2>
-              {history[0].winner === user?.username ? "You won" : "You lost"} ·{" "}
-              {history[0].winner === user?.username ? "+" : "−"}
-              {history[0].ratingDelta} Elo
-            </h2>
-            <p>
-              {history[0].winner} won by{" "}
-              {history[0].finishReason === "SOLVED"
-                ? "accepted submission"
-                : "forfeit"}
-              .
-            </p>
-            <Link to="/leaderboard">View standings ↗</Link>
-          </div>
-        )}
         {error && <p role="alert">{error}</p>}
+        {!current && !profile && last?.winner && (
+          <section className={"outcome" + (won ? " won" : "")} key={last.id}>
+            <div>
+              <small>RANKED RESULT / #{last.id}</small>
+              <h2>
+                {won ? "You won" : "You lost"} · <span>{score}</span>
+              </h2>
+              <p>
+                {last.winner} won by{" "}
+                {last.finishReason === "SOLVED"
+                  ? "accepted submission"
+                  : "forfeit"}
+                .
+              </p>
+            </div>
+            <div>
+              <ShareCard
+                title={score}
+                subtitle={
+                  user?.username +
+                  " vs " +
+                  (last.host === user?.username ? last.guest : last.host)
+                }
+                detail={
+                  "Duel #" +
+                  last.id +
+                  " · " +
+                  last.winner +
+                  " won by " +
+                  (last.finishReason === "SOLVED" ? "solution" : "forfeit")
+                }
+                file={"duel-" + last.id}
+                label="Save result card"
+                accent={won ? "#c4f56a" : "#ff9671"}
+              />
+              <Link to="/leaderboard">
+                View standings <ArrowUpRight aria-hidden="true" size={15} />
+              </Link>
+            </div>
+          </section>
+        )}
         {(profile || !current) && (
-          <>
+          <section className="history">
             <h2>Recent sessions</h2>
             {!ready ? (
               <p>Loading history…</p>
             ) : !history.length ? (
-              <p>Your first session will appear here.</p>
+              <p>
+                Once you join a queue, your session history and replays will
+                appear here.
+              </p>
             ) : (
               history.map((s) => <SessionReplay key={s.id} session={s} />)
             )}
-          </>
+          </section>
         )}
         {profile && user?.role === "ADMIN" && (
           <Link to="/admin">Manage problems ↗</Link>
         )}
       </main>
-      {!profile && current?.phase === "ACTIVE" && current.problemId != null && (
+      {!profile && active && current.problemId != null && (
         <Studio
+          key={current.id}
           problemId={current.problemId}
           sessionId={current.ranked ? current.id : undefined}
         />

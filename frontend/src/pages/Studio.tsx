@@ -1,3 +1,4 @@
+import { useJudge, displayLanguage } from "../services/useJudge";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { ArrowLeft, Maximize2, Minimize2, Play, FileCode2 } from "lucide-react";
@@ -90,21 +91,8 @@ function Draft({
         ? "java"
         : "python",
   );
-  const [supported, setSupported] = useState<string[]>([]);
-  useEffect(() => {
-    let live = true;
-    client
-      .get<{ languages: string[] }>("/arena/languages")
-      .then((r) => {
-        if (live) setSupported(r.data.languages);
-      })
-      .catch(() => {
-        if (live) setSupported([]);
-      });
-    return () => {
-      live = false;
-    };
-  }, [sessionId]);
+  const languages = useJudge(!duel || !!sessionId);
+  const supported = languages ?? [];
   const [focused, setFocused] = useState(false);
   const [problemWidth, setProblemWidth] = useState(32);
   useEffect(() => {
@@ -117,7 +105,12 @@ function Draft({
   }, [focused]);
   const user = useAuthStore((s) => s.user);
   const prefix =
-    "codeduel:draft:" + (user?.id ?? "guest") + ":" + problem.id + ":";
+    "codeduel:draft:" +
+    (user?.id ?? "guest") +
+    ":" +
+    (sessionId ? "ranked:" + sessionId + ":" : "") +
+    problem.id +
+    ":";
   return (
     <section
       className={"studio" + (focused ? " focus-studio" : "")}
@@ -177,7 +170,7 @@ function Draft({
           >
             {Object.keys(templates).map((s) => (
               <option key={s} value={s}>
-                {s === "cpp" ? "C++" : s === "java" ? "Java" : "Python"}
+                {displayLanguage(s)}
               </option>
             ))}
           </select>
@@ -207,15 +200,13 @@ function Draft({
             </Link>
           ) : duel && !sessionId ? (
             "Casual session · drafts stay private."
+          ) : !languages ? (
+            "Checking judge availability…"
           ) : supported.includes(language) ? (
             "Read from standard input and print your answer to standard output."
           ) : supported.length ? (
             "Editor only for this language. Switch to " +
-            supported
-              .map((s) =>
-                s === "cpp" ? "C++" : s === "java" ? "Java" : "Python",
-              )
-              .join(" or ") +
+            supported.map(displayLanguage).join(" or ") +
             " to submit."
           ) : (
             "Judge unavailable. You can still edit your code."

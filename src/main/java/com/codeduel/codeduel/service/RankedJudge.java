@@ -155,11 +155,12 @@ AND created_at < now()-interval '2 minutes'
                 if (cases.isEmpty())
                   throw failure(HttpStatus.CONFLICT, "Problem has no judge cases");
                 db.sql(
-                        "INSERT INTO duel_attempts(request_id,session_id,user_id,verdict)"
-                            + " VALUES(?,?,?,'PENDING')")
+                        "INSERT INTO duel_attempts(request_id,session_id,user_id,verdict,language)"
+                            + " VALUES(?,?,?,'PENDING',?)")
                     .param(key)
                     .param(id)
                     .param(user)
+                    .param(language)
                     .update();
                 return new Reservation(null, cases);
               });

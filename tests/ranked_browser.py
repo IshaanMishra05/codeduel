@@ -62,12 +62,29 @@ with sync_playwright() as pw:
     a.get_by_role("button",name="Submit solution").click()
     expect(a.locator("output")).to_have_text("WRONG ANSWER",timeout=20000)
     assert all(api("/players/"+str(p.evaluate("JSON.parse(localStorage.user).id")),t)["player"]["eloRating"]==1200 for p,t in zip([a,b],tokens))
+    profile_path="/players/"+str(a.evaluate("JSON.parse(localStorage.user).id"))
+    # Public analytics must never reveal the active draw.
+    assert api(profile_path,tokens[1])["challenges"]==[]
     set_code(a,solutions[title])
     a.get_by_role("button",name="Submit solution").click()
     expect(a.get_by_role("heading",name="You won · +16 Elo")).to_be_visible(timeout=30000)
     expect(b.get_by_role("heading",name="You lost · −16 Elo")).to_be_visible(timeout=15000)
-    a.screenshot(path=shots/"ranked-result.png",full_page=True)
-    first=api("/arena",tokens[0])[0]
+    a.screenshot(path=shots/"ranked-result.png",full_page=True,animations="disabled")
+    stats=api(profile_path,tokens[1])
+    assert stats["languages"]==[{"name":"python","attempts":2}]
+    assert stats["challenges"][0]["title"]==title
+    assert (stats["challenges"][0]["solves"],stats["challenges"][0]["attempts"])==(1,2)
+    with a.expect_download() as card:
+        a.get_by_role("button",name="Save result card").click()
+    assert card.value.suggested_filename.endswith(".png")
+    a.goto(BASE+"/profile")
+    expect(a.get_by_role("button",name=title,exact=True)).to_be_visible()
+    expect(a.get_by_text("Python",exact=True)).to_be_visible()
+    a.screenshot(path=shots/"ranked-profile.png",full_page=True,animations="disabled")
+    a.set_viewport_size({"width":360,"height":800})
+    assert a.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    a.set_viewport_size({"width":1280,"height":720})
+    a.goto(BASE+"/duel")
     ratings=[api("/players/"+str(p.evaluate("JSON.parse(localStorage.user).id")),t)["player"] for p,t in zip([a,b],tokens)]
     assert [r["eloRating"] for r in ratings]==[1216,1184]
     assert [ratings[0]["wins"],ratings[1]["losses"]]==[1,1]

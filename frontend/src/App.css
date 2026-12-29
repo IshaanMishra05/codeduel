@@ -292,18 +292,6 @@ details {
 .reveal h2 {
   margin: 0;
 }
-.stats {
-  display: flex;
-  gap: 40px;
-  margin: 24px 0;
-}
-.stats strong,
-.stats small {
-  display: block;
-}
-.stats strong {
-  font-size: 36px;
-}
 .palette {
   position: fixed;
   inset: 18vh auto auto 50%;
@@ -406,38 +394,8 @@ button:disabled {
   width: 68px;
   height: 68px;
 }
-.heat {
-  display: grid;
-  grid-auto-flow: column;
-  grid-template-rows: repeat(7, 12px);
-  grid-auto-columns: 12px;
-  gap: 4px;
-}
-.heat span {
-  border-radius: 2px;
-}
-.achievement {
-  color: var(--lime) !important;
-}
-.stats {
-  flex-wrap: wrap;
-}
 .brand:hover {
   color: var(--ink);
-}
-.page.in-session {
-  min-height: 0;
-  padding-bottom: 0;
-}
-.in-session h1 {
-  font-size: 42px;
-}
-.in-session .reveal {
-  display: inline-flex;
-  margin-right: 30px;
-}
-.in-session .primary {
-  vertical-align: middle;
 }
 .trace {
   margin-top: 15px;
@@ -461,32 +419,6 @@ button:disabled {
 .steps button[aria-pressed="true"] {
   background: #393046;
   color: #dac8ff;
-}
-.achievement {
-  margin: 20px 0;
-}
-.achievement p {
-  color: var(--muted);
-  margin: 5px 0 12px;
-}
-.mode-select {
-  display: flex;
-  gap: 14px;
-  align-items: center;
-  margin: 15px 0;
-}
-.mode-select select {
-  padding: 7px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-}
-.outcome {
-  padding: 14px 20px;
-  border-left: 3px solid var(--lime);
-  background: var(--surface);
-}
-.outcome a {
-  color: var(--brand);
 }
 .case-editor fieldset {
   padding: 12px;
