@@ -42,7 +42,19 @@ with sync_playwright() as pw:
         assert cookie["httpOnly"] and cookie["sameSite"] == "Strict"
         tokens.append(cookie["value"])
         p.get_by_label("Match type").select_option("ranked")
-        p.get_by_role("button",name="Find opponent").click()
+        with p.expect_response(lambda r:r.url.startswith(BASE+"/api/arena?") and r.request.method=="POST") as entry:
+            p.get_by_role("button",name="Find opponent").click()
+        assert entry.value.status==200, entry.value.status
+        if p is a:
+            waiting=api("/arena",tokens[0])[0]
+            assert waiting["phase"]=="WAITING" and waiting.get("problemId") is None
+    # This DELETE was intended to cancel a search but arrives after the other player joins.
+    stale=a.request.delete(BASE+"/api/arena/"+str(waiting["id"]),headers={"X-CodeDuel-Client":"1"})
+    assert stale.status==409
+    for token in tokens:
+        paired=api("/arena",token)[0]
+        assert paired["id"]==waiting["id"] and paired["phase"]=="ACTIVE" and paired["problemId"]
+    print("PASS: hidden draw before pairing and stale cancellation cannot forfeit a ranked duel.")
     expect(a.get_by_role("heading",name=names[1])).to_be_visible(timeout=15000)
     a.locator(".monaco-editor").wait_for()
     title=a.locator(".studio h1").inner_text()

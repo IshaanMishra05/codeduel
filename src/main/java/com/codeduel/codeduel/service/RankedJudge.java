@@ -240,7 +240,7 @@ WHERE practice_limits.window_start<now()-interval '1 minute' OR practice_limits.
     return "JUDGE_ERROR";
   }
 
-  // Called inside ArenaController.leave's transaction.
+  // Called inside ArenaController.forfeit's transaction.
   public boolean forfeit(long id, String name) {
     long user = player(name);
     var duel = lockDuel(id, user);

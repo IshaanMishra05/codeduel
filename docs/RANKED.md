@@ -4,7 +4,7 @@
 
 From the project root, create a local .env file with PGPASSWORD and JWT_SECRET using the README commands. Start the four services with `docker compose up --build`. Open http://localhost:5173 in two separate browser profiles, register two accounts and choose **Find a Duel → Ranked → Find opponent** in both. Both players receive the same problem. Choose Python, read the input from standard input, print the answer and click **Submit solution**.
 
-The API keeps source code and raw judge output out of the opponent's responses. Accepted practice solutions do not affect standings. A wrong answer, runtime error, timeout, output limit or worker error cannot settle a ranked match. A player may cancel a waiting match. Forfeiting an active ranked match awards a win to the opponent. Both players see the result after the next lobby refresh.
+The API keeps source code and raw judge output out of the opponent's responses. Accepted practice solutions do not affect standings. A wrong answer, runtime error, timeout, output limit or worker error cannot settle a ranked match. Both players learn the problem ID only after pairing. A player may cancel a waiting match with `DELETE /api/arena/{id}`. A late cancellation on an active ranked duel returns HTTP 409 and leaves scores unchanged. Only an explicit `POST /api/arena/{id}/forfeit` forfeits that duel. Forfeiting an active ranked match awards a win to the opponent. Both players see the result after the next lobby refresh.
 
 ## How scoring works
 

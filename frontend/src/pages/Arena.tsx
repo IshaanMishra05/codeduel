@@ -1,3 +1,4 @@
+import { isAxiosError } from "axios";
 import { SessionReplay } from "../components/SessionReplay";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -11,7 +12,7 @@ export interface Session {
   ratingDelta: number | null;
   finishReason: string | null;
   id: number;
-  problemId: number;
+  problemId: number | null;
   phase: "WAITING" | "ACTIVE" | "CLOSED";
   host: string;
   guest: string | null;
@@ -89,11 +90,20 @@ export function Arena({ profile = false }: { profile?: boolean }) {
     setNotice("");
     setBusy(true);
     try {
-      if (current) await client.delete("/arena/" + current.id);
+      if (current?.ranked && current.phase === "ACTIVE")
+        await client.post("/arena/" + current.id + "/forfeit");
+      else if (current) await client.delete("/arena/" + current.id);
       else await client.post("/arena", null, { params: { ranked } });
       setReady(false);
       setVersion((n) => n + 1);
-    } catch {
+    } catch (error) {
+      if (current && isAxiosError(error) && error.response?.status === 409) {
+        setNotice(current.phase === "WAITING"
+          ? "An opponent joined before you cancelled. Your duel is active."
+          : "This match has already ended.");
+        setVersion((n) => n + 1);
+        return;
+      }
       setNotice(
         "Could not change the session. For ranked play, check that the judge is available and retry.",
       );
@@ -200,7 +210,7 @@ export function Arena({ profile = false }: { profile?: boolean }) {
           <Link to="/admin">Manage problems ↗</Link>
         )}
       </main>
-      {!profile && current?.phase === "ACTIVE" && (
+      {!profile && current?.phase === "ACTIVE" && current.problemId != null && (
         <Studio
           problemId={current.problemId}
           sessionId={current.ranked ? current.id : undefined}

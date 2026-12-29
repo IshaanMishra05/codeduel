@@ -8,24 +8,27 @@ import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/arena")
-@Transactional
 public class ArenaController {
   private final JdbcClient db;
   private final RankedJudge judge;
 
-  public ArenaController(JdbcClient db, RankedJudge judge) {
+  private final TransactionTemplate tx;
+
+  public ArenaController(JdbcClient db, RankedJudge judge, TransactionTemplate tx) {
+    this.tx = tx;
     this.db = db;
     this.judge = judge;
   }
 
   public record Session(
       long id,
-      long problemId,
+      Long problemId,
       String phase,
       String host,
       String guest,
@@ -52,10 +55,13 @@ public class ArenaController {
   private List<Session> sessions(String name) {
     return db.sql(
             """
-SELECT d.id,problem_id,phase,h.username AS host,g.username AS guest,queued_at,paired_at,ended_at,ranked,w.username AS winner,rating_delta,finish_reason
+SELECT d.id, CASE WHEN paired_at IS NOT NULL THEN problem_id END AS problem_id,
+       phase,h.username AS host,g.username AS guest,queued_at,paired_at,ended_at,
+       ranked,w.username AS winner,rating_delta,finish_reason
 FROM duel_sessions d JOIN users h ON d.host_id=h.id LEFT JOIN users g ON d.guest_id=g.id
 LEFT JOIN users w ON d.winner_id=w.id
-WHERE h.username=:name OR g.username=:name ORDER BY d.id DESC LIMIT 10
+WHERE (SELECT id FROM users WHERE username=:name) IN (host_id,guest_id)
+ORDER BY (phase <> 'CLOSED') DESC, COALESCE(ended_at,paired_at,queued_at) DESC,d.id DESC LIMIT 10
 """)
         .param("name", name)
         .query(Session.class)
@@ -63,8 +69,15 @@ WHERE h.username=:name OR g.username=:name ORDER BY d.id DESC LIMIT 10
   }
 
   @GetMapping
+  @Transactional
   public List<Session> history(Principal actor) {
-    lock();
+    // Polls only touch expired rows for this player. Never acquire the global queue lock here.
+    db.sql("""
+        UPDATE duel_sessions SET phase='CLOSED', ended_at=now()
+        WHERE (SELECT id FROM users WHERE username=?) IN (host_id,guest_id)
+          AND ((phase='WAITING' AND queued_at < now()-interval '5 minutes')
+            OR (phase='ACTIVE' AND paired_at < now()-interval '1 hour'))
+        """).param(actor.getName()).update();
     return sessions(actor.getName());
   }
 
@@ -74,38 +87,46 @@ WHERE h.username=:name OR g.username=:name ORDER BY d.id DESC LIMIT 10
 
   @PostMapping
   public Session enter(Principal actor, @RequestParam(defaultValue = "false") boolean ranked) {
+    // Worker readiness can take seconds. Don't hold a connection or block casual games for it.
+    boolean available = !ranked || !judge.languages().isEmpty();
+    return tx.execute(status -> match(actor.getName(), ranked, available));
+  }
+
+  private Session match(String name, boolean ranked, boolean available) {
     lock();
-    String name = actor.getName();
     var previous = sessions(name);
     if (!previous.isEmpty() && !previous.getFirst().phase().equals("CLOSED"))
       return previous.getFirst();
-    if (ranked && judge.languages().isEmpty())
+    if (!available)
       throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Judge unavailable");
     long user =
         db.sql("SELECT id FROM users WHERE username=?").param(name).query(Long.class).single();
     int joined =
         db.sql(
                 """
-UPDATE duel_sessions SET guest_id=?,phase='ACTIVE',paired_at=now() WHERE id=(
+UPDATE duel_sessions SET guest_id=?,phase='ACTIVE',paired_at=clock_timestamp() WHERE id=(
     SELECT id FROM duel_sessions WHERE phase='WAITING' AND ranked=? ORDER BY queued_at,id LIMIT 1)
 """)
             .param(user)
             .param(ranked)
             .update();
     if (joined == 0) {
-      int created =
+      record Created(long id, long problemId) {}
+      var session =
           db.sql(
                   """
                   INSERT INTO duel_sessions(host_id,problem_id,phase,ranked)
                   SELECT ?,id,'WAITING',? FROM problems p WHERE NOT ? OR EXISTS
                   (SELECT 1 FROM judge_cases c WHERE c.problem_id=p.id) ORDER BY random() LIMIT 1
+                  RETURNING id,problem_id
                   """)
               .param(user)
               .param(ranked)
               .param(ranked)
-              .update();
-      if (ranked && created == 1) {
-        var session = sessions(name).getFirst();
+              .query(Created.class)
+              .optional()
+              .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Publish a problem first"));
+      if (ranked) {
         String generator = db.sql("SELECT COALESCE(ranked_generator,'') FROM problems WHERE id=? FOR SHARE")
             .param(session.problemId()).query(String.class).single();
         int snapshots = 0;
@@ -121,33 +142,32 @@ UPDATE duel_sessions SET guest_id=?,phase='ACTIVE',paired_at=now() WHERE id=(
         if (snapshots == 0)
           throw new ResponseStatusException(HttpStatus.CONFLICT, "Test suite changed; retry");
       }
-      if (created == 0)
-        throw new ResponseStatusException(HttpStatus.CONFLICT, "Publish a problem first");
     }
     return sessions(name).getFirst();
   }
 
   @DeleteMapping("/{id}")
+  @Transactional
   public void leave(@PathVariable long id, Principal actor) {
     lock();
-    if (db.sql(
-                    "SELECT count(*) FROM duel_sessions d JOIN users u ON u.id"
-                        + " IN(d.host_id,d.guest_id) WHERE d.id=? AND d.ranked AND d.phase='ACTIVE'"
-                        + " AND u.username=?")
-                .param(id)
-                .param(actor.getName())
-                .query(Integer.class)
-                .single()
-            > 0
-        && judge.forfeit(id, actor.getName())) return;
-    db.sql(
-            """
-            UPDATE duel_sessions SET phase='CLOSED',ended_at=now()
-            WHERE id=? AND phase<>'CLOSED' AND
-            (SELECT id FROM users WHERE username=?) IN (host_id,guest_id)
-            """)
-        .param(id)
-        .param(actor.getName())
-        .update();
+    // A stale cancellation must never become an implicit ranked forfeit.
+    int changed = db.sql("""
+        UPDATE duel_sessions SET phase='CLOSED',ended_at=clock_timestamp()
+        WHERE id=? AND (phase='WAITING' OR (phase='ACTIVE' AND NOT ranked))
+          AND (SELECT id FROM users WHERE username=?) IN (host_id,guest_id)
+        """).param(id).param(actor.getName()).update();
+    if (changed == 0 && db.sql("""
+        SELECT EXISTS (SELECT 1 FROM duel_sessions
+          WHERE id=? AND phase='ACTIVE' AND ranked
+          AND (SELECT id FROM users WHERE username=?) IN (host_id,guest_id))
+        """).param(id).param(actor.getName()).query(Boolean.class).single())
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "Already paired");
+  }
+
+  @PostMapping("/{id}/forfeit")
+  @Transactional
+  public void forfeit(@PathVariable long id, Principal actor) {
+    if (!judge.forfeit(id, actor.getName()))
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "No active ranked duel");
   }
 }
