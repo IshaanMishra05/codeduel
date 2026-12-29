@@ -55,6 +55,10 @@ with sync_playwright() as pw:
     a.keyboard.press("Enter")
     expect(a.get_by_role("link",name="Signal Streak EASY")).to_be_visible()
     a.screenshot(path=shots/"library.png",full_page=True)
+    a.get_by_role("button",name="Hard",exact=True).click()
+    expect(a.get_by_role("link",name="Cache Budget HARD")).to_be_visible()
+    expect(a.get_by_role("link",name="Signal Streak EASY")).not_to_be_visible()
+    a.get_by_role("button",name="All",exact=True).click()
     a.get_by_label("Search problems").fill("Signal")
     a.get_by_role("link",name="Signal Streak EASY").click()
     a.get_by_label("Editor language").select_option("python")
@@ -72,6 +76,20 @@ with sync_playwright() as pw:
     expect(a.get_by_role("button",name="Focus editor")).to_be_visible()
     a.get_by_label("Problem panel width").fill("38")
     a.screenshot(path=shots/"studio.png",full_page=True)
+    practice_url=a.url
+    a.get_by_role("link",name="Sign in to submit",exact=False).click()
+    a.get_by_role("link",name="Sign up",exact=True).click()
+    expect(a.get_by_label("Confirm password",exact=True)).to_be_visible()
+    name="solo_"+uuid4().hex[:8]
+    for field,value in zip(a.locator("form input").all(),[name,name+"@example.test","local-browser-test","local-browser-test"]):
+        field.fill(value)
+    a.get_by_role("button",name="Sign Up").click()
+    expect(a).to_have_url(practice_url)
+    a.get_by_role("button",name="Load guest draft").click()
+    expect(a.locator(".view-lines").first).to_contain_text("print(42)")
+    a.get_by_role("button",name="Sign out").click()
+    expect(a).to_have_url(base+"/")
+    print("PASS: difficulty filters, registration returns to practice and imports a guest draft on request.")
     suffix=uuid4().hex[:5]
     names=["vector_"+suffix,"lambda_"+suffix]
     for page,name in zip([a,b],names):

@@ -24,7 +24,8 @@ public class ProblemService {
     public ProblemResponse getById(long id) {
         return problemRepository.findById(id)
                 .map(this::toProblemResponse)
-                .orElseThrow(() -> new RuntimeException("Problem not found"));
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.NOT_FOUND, "Problem not found"));
     }
 
     public ProblemResponse create(ProblemRequest problemRequest) {

@@ -1,6 +1,9 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { ArrowUpRight, Terminal } from "lucide-react";
+import { Link, useLocation, useParams } from "react-router-dom";
+import { ArrowLeft, Maximize2, Minimize2, Play, FileCode2 } from "lucide-react";
+import { isAxiosError } from "axios";
+import { Catalog } from "./Catalog";
+import "./Studio.css";
 import client, { problemsAPI } from "../services/api";
 import { useAuthStore } from "../store";
 import type { Problem } from "../types";
@@ -22,17 +25,26 @@ export function Studio({
   const [problems, setProblems] = useState<Problem[]>([]),
     [err, setErr] = useState(false),
     [loaded, setLoaded] = useState(false),
-    [retry, setRetry] = useState(0),
-    [query, setQuery] = useState("");
+    [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true;
     setErr(false);
     setLoaded(false);
-    problemsAPI
-      .getAll()
+    const request =
+      id && /^\d+$/.test(String(id))
+        ? problemsAPI
+            .getById(id)
+            .then((r) => [r.data])
+            .catch((error) => {
+              if (isAxiosError(error) && error.response?.status === 404)
+                return problemsAPI.getAll().then((r) => r.data);
+              throw error;
+            })
+        : problemsAPI.getAll().then((r) => r.data);
+    request
       .then((r) => {
         if (active) {
-          setProblems(r.data);
+          setProblems(r);
           setLoaded(true);
         }
       })
@@ -42,7 +54,7 @@ export function Studio({
     return () => {
       active = false;
     };
-  }, [retry]);
+  }, [retry, id]);
   const p = problems.find((x) => String(x.id) === String(id));
   if (err)
     return (
@@ -57,45 +69,7 @@ export function Studio({
     return (
       <Draft key={p.id} problem={p} duel={!!problemId} sessionId={sessionId} />
     );
-  return (
-    <main className="page">
-      <small>WORKSPACE / PRACTICE</small>
-      <h1>
-        Practice studio<span>.</span>
-      </h1>
-      <p>Choose a problem and work through it at your own pace.</p>
-      <input
-        className="search"
-        aria-label="Search problems"
-        placeholder="Search problems…"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
-      {!loaded ? (
-        <p>Loading problems…</p>
-      ) : id ? (
-        <p>
-          Problem unavailable. <Link to="/practice">Browse the library</Link>
-        </p>
-      ) : (
-        <>
-          {problems
-            .filter((p) => p.title.toLowerCase().includes(query.toLowerCase()))
-            .map((p) => (
-              <Link className="row" to={"/practice/" + p.id} key={p.id}>
-                <Terminal />
-                <strong>{p.title}</strong>
-                <small>{p.difficulty}</small>
-                <ArrowUpRight />
-              </Link>
-            ))}
-          {!problems.some((p) =>
-            p.title.toLowerCase().includes(query.toLowerCase()),
-          ) && <p>No problems match this search.</p>}
-        </>
-      )}
-    </main>
-  );
+  return <Catalog problems={problems} loaded={loaded} missing={!!id} />;
 }
 function Draft({
   problem,
@@ -106,8 +80,15 @@ function Draft({
   duel: boolean;
   sessionId?: number;
 }) {
-  const [language, setLanguage] = useState(
-    duel && !sessionId ? "java" : "python",
+  const { state } = useLocation();
+  const [language, setLanguage] = useState<string>(
+    !duel &&
+      typeof state?.language === "string" &&
+      Object.hasOwn(templates, state.language)
+      ? state.language
+      : duel && !sessionId
+        ? "java"
+        : "python",
   );
   const [supported, setSupported] = useState<string[]>([]);
   useEffect(() => {
@@ -147,9 +128,19 @@ function Draft({
           {duel ? "DUEL" : "PRACTICE"} / PROBLEM {problem.id}
         </small>
         <h1>{problem.title}</h1>
-        <b className="chip">{problem.difficulty}</b>
-        <p>{problem.description}</p>
-        <Link to="/practice">Browse problems ↗</Link>
+        <b className="chip" data-level={problem.difficulty}>
+          {problem.difficulty}
+        </b>
+        {problem.description
+          .split(/(?=(?:Example|Input|Output|Constraints):)/)
+          .map((line, i) => (
+            <p key={i}>{line.trim()}</p>
+          ))}
+        {!duel && (
+          <Link to="/practice">
+            <ArrowLeft aria-hidden="true" size={15} /> Browse problems
+          </Link>
+        )}
         <label className="panel-size">
           Problem panel width{" "}
           <input
@@ -163,9 +154,20 @@ function Draft({
       </aside>
       <div className="source">
         <div className="bar">
-          <Terminal size={16} />
-          <strong>Solution</strong>
+          <strong>
+            <FileCode2 size={16} aria-hidden="true" />
+            {language === "java"
+              ? "Main.java"
+              : language === "cpp"
+                ? "main.cpp"
+                : "main.py"}
+          </strong>
           <button aria-pressed={focused} onClick={() => setFocused((v) => !v)}>
+            {focused ? (
+              <Minimize2 aria-hidden="true" size={15} />
+            ) : (
+              <Maximize2 aria-hidden="true" size={15} />
+            )}
             {focused ? "Exit focus" : "Focus editor"}
           </button>
           <select
@@ -174,13 +176,20 @@ function Draft({
             onChange={(e) => setLanguage(e.target.value)}
           >
             {Object.keys(templates).map((s) => (
-              <option key={s}>{s}</option>
+              <option key={s} value={s}>
+                {s === "cpp" ? "C++" : s === "java" ? "Java" : "Python"}
+              </option>
             ))}
           </select>
         </div>
         <Buffer
           key={prefix + language}
           storageKey={prefix + language}
+          guestKey={
+            user && !duel && state?.fromGuest
+              ? "codeduel:draft:guest:" + problem.id + ":" + language
+              : undefined
+          }
           language={language}
           submitPath={
             sessionId
@@ -193,36 +202,56 @@ function Draft({
         />
         <footer>
           {!user ? (
-            <Link to="/login">Sign in to submit a practice solution ↗</Link>
+            <Link to="/login" state={{ problem: String(problem.id), language }}>
+              Sign in to submit a practice solution ↗
+            </Link>
           ) : duel && !sessionId ? (
             "Casual session · drafts stay private."
+          ) : supported.includes(language) ? (
+            "Read from standard input and print your answer to standard output."
           ) : supported.length ? (
-            "Judging available for " +
-            supported.join(", ") +
-            ". Each submission runs against hidden tests."
+            "Editor only for this language. Switch to " +
+            supported
+              .map((s) =>
+                s === "cpp" ? "C++" : s === "java" ? "Java" : "Python",
+              )
+              .join(" or ") +
+            " to submit."
           ) : (
-            "Judge unavailable. Your draft is saved locally."
+            "Judge unavailable. You can still edit your code."
           )}
         </footer>
       </div>
     </section>
   );
 }
+function readDraft(key: string) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
 function Buffer({
   storageKey,
+  guestKey,
   language,
   submitPath,
   enabled,
 }: {
   storageKey: string;
+  guestKey?: string;
   submitPath?: string;
   enabled: boolean;
   language: string;
 }) {
   const [value, setValue] = useState(
-      () => localStorage.getItem(storageKey) ?? templates[language],
+      () => readDraft(storageKey) ?? templates[language],
     ),
     [status, setStatus] = useState("Local draft");
+  const [guest, setGuest] = useState(() =>
+    guestKey ? readDraft(guestKey) : null,
+  );
   const [busy, setBusy] = useState(false),
     [verdict, setVerdict] = useState("");
   const submit = async () => {
@@ -236,8 +265,17 @@ function Buffer({
         { timeout: 50000 },
       );
       setVerdict(r.data.verdict.replaceAll("_", " "));
-    } catch {
-      setVerdict("Submission unavailable. Check the session and retry.");
+    } catch (error) {
+      const code = isAxiosError(error) ? error.response?.status : undefined;
+      setVerdict(
+        code === 429
+          ? "Too many submissions. Wait a minute and retry."
+          : code === 409
+            ? submitPath.includes("practice")
+              ? "This problem has no test suite yet."
+              : "This match is closed."
+            : "Submission unavailable. Check your connection and retry.",
+      );
     } finally {
       setBusy(false);
     }
@@ -253,6 +291,27 @@ function Buffer({
   };
   return (
     <>
+      {guest && guest !== value && (
+        <div className="guest-prompt">
+          <span>A guest draft is available on this device.</span>
+          <button
+            onClick={() => {
+              if (
+                value !== templates[language] &&
+                !window.confirm(
+                  "Replace this account’s current draft with the guest draft?",
+                )
+              )
+                return;
+              write(guest);
+              setGuest(null);
+            }}
+          >
+            Load guest draft
+          </button>
+          <button onClick={() => setGuest(null)}>Dismiss</button>
+        </div>
+      )}
       <Suspense
         fallback={
           <textarea
@@ -264,19 +323,24 @@ function Buffer({
       >
         <Editor value={value} language={language} onChange={write} />
       </Suspense>
-      <small className="saved">{status}</small>
-      {submitPath && (
-        <div className="judge-controls">
-          <button
-            className="primary"
-            disabled={!enabled || busy || !value.trim()}
-            onClick={submit}
-          >
-            {busy ? "Judging…" : "Submit solution"}
-          </button>
-          <output aria-live="polite">{verdict}</output>
-        </div>
-      )}
+      <div className="editor-status">
+        <small className="saved">{status}</small>
+        {submitPath && (
+          <div className="judge-controls">
+            <button
+              className="primary"
+              disabled={!enabled || busy || !value.trim()}
+              onClick={submit}
+            >
+              <Play size={14} fill="currentColor" aria-hidden="true" />
+              {busy ? "Judging…" : "Submit solution"}
+            </button>
+            <output data-verdict={verdict} aria-live="polite">
+              {verdict}
+            </output>
+          </div>
+        )}
+      </div>
     </>
   );
 }

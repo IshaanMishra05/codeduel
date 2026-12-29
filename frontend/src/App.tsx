@@ -1,3 +1,4 @@
+import "./App.css";
 import { Routes, Route, Link } from "react-router-dom";
 import { Shell } from "./components/Shell";
 import { Landing } from "./pages/Landing";
@@ -5,19 +6,17 @@ import { Profile } from "./pages/Profile";
 import { Studio } from "./pages/Studio";
 import { Arena } from "./pages/Arena";
 import { AdminPage } from "./pages/AdminPage";
-import { LoginPage } from "./pages/LoginPage";
-import { RegisterPage } from "./pages/RegisterPage";
+import { Access } from "./pages/Access";
 import { LeaderboardPage } from "./pages/LeaderboardPage";
 import { ProtectedRoute } from "./components/ProtectedRoute";
-import "./App.css";
 export default function App() {
   return (
     <>
       <Shell />
       <Routes>
         <Route path="/" element={<Landing />} />
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/login" element={<Access key="login" />} />
+        <Route path="/register" element={<Access key="register" register />} />
         <Route path="/practice/:id?" element={<Studio />} />
         <Route
           path="/duel"

@@ -32,6 +32,7 @@ class HttpContractTest {
             String token=tokens.generateToken(name);
             assertEquals(204,get("/api/health/ready",null).statusCode());
             assertEquals(200,get("/api/problems",null).statusCode());
+            assertEquals(404,get("/api/problems/-1",null).statusCode());
             assertEquals(401,get("/api/arena",null).statusCode());
             assertEquals(200,get("/api/arena",token).statusCode());
             assertEquals(403,get("/api/test-cases",token).statusCode());
