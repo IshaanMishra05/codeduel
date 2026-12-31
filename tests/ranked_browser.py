@@ -29,6 +29,7 @@ with sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"),args=["--no-sandbox"])
     a,b=[browser.new_context().new_page() for _ in range(2)]
     tokens=[]
+    profiles=[]
     names=[]
     for p in [a,b]:
         name="rank_"+uuid.uuid4().hex[:8];names.append(name)
@@ -37,10 +38,13 @@ with sync_playwright() as pw:
             field.fill(value)
         p.get_by_role("button",name="Sign Up").click()
         expect(p.get_by_role("button",name="Find opponent")).to_be_enabled()
-        assert p.evaluate("localStorage.getItem('token')") is None
+        assert p.evaluate("[localStorage.getItem('token'), localStorage.getItem('user')]") == [None, None]
         cookie = next(c for c in p.context.cookies() if c["name"] == "__session")
         assert cookie["httpOnly"] and cookie["sameSite"] == "Strict"
         tokens.append(cookie["value"])
+        player = api("/auth/session", cookie["value"])
+        assert player["username"] == name
+        profiles.append("/players/" + str(player["id"]))
         p.get_by_label("Match type").select_option("ranked")
         with p.expect_response(lambda r:r.url.startswith(BASE+"/api/arena?") and r.request.method=="POST") as entry:
             p.get_by_role("button",name="Find opponent").click()
@@ -61,8 +65,8 @@ with sync_playwright() as pw:
     set_code(a,"print('wrong')")
     a.get_by_role("button",name="Submit solution").click()
     expect(a.locator("output")).to_have_text("WRONG ANSWER",timeout=20000)
-    assert all(api("/players/"+str(p.evaluate("JSON.parse(localStorage.user).id")),t)["player"]["eloRating"]==1200 for p,t in zip([a,b],tokens))
-    profile_path="/players/"+str(a.evaluate("JSON.parse(localStorage.user).id"))
+    assert all(api(profile,t)["player"]["eloRating"]==1200 for profile,t in zip(profiles,tokens))
+    profile_path=profiles[0]
     # Public analytics must never reveal the active draw.
     assert api(profile_path,tokens[1])["challenges"]==[]
     set_code(a,solutions[title])
@@ -85,7 +89,7 @@ with sync_playwright() as pw:
     assert a.evaluate("document.documentElement.scrollWidth<=innerWidth")
     a.set_viewport_size({"width":1280,"height":720})
     a.goto(BASE+"/duel")
-    ratings=[api("/players/"+str(p.evaluate("JSON.parse(localStorage.user).id")),t)["player"] for p,t in zip([a,b],tokens)]
+    ratings=[api(profile,t)["player"] for profile,t in zip(profiles,tokens)]
     assert [r["eloRating"] for r in ratings]==[1216,1184]
     assert [ratings[0]["wins"],ratings[1]["losses"]]==[1,1]
     # A second genuine match receives two correct solutions concurrently.
@@ -101,12 +105,12 @@ with sync_playwright() as pw:
     with ThreadPoolExecutor(2) as pool: results=list(pool.map(submit,range(2)))
     assert sorted(results)==["ACCEPTED","MATCH_CLOSED"],results
     i=results.index("ACCEPTED");assert submit(i)=="ACCEPTED"
-    assert all(api("/players/"+str(p.evaluate("JSON.parse(localStorage.user).id")),t)["player"]["matchesPlayed"]==2 for p,t in zip([a,b],tokens))
+    assert all(api(profile,t)["player"]["matchesPlayed"]==2 for profile,t in zip(profiles,tokens))
     print("PASS: wrong answer leaves 1200/1200; verified win gives 1216/1184; concurrent accepts and retry score once.")
-    before=[api("/players/"+str(p.evaluate("JSON.parse(localStorage.user).id")),t)["player"] for p,t in zip([a,b],tokens)]
+    before=[api(profile,t)["player"] for profile,t in zip(profiles,tokens)]
     practice=api("/arena/practice/"+str(problem["id"]), tokens[0], payloads[0])
     assert practice["verdict"]=="ACCEPTED"
-    assert api("/players/"+str(a.evaluate("JSON.parse(localStorage.user).id")),tokens[0])["player"]==before[0]
+    assert api(profiles[0],tokens[0])["player"]==before[0]
     for token in tokens: session=api("/arena?ranked=true",token,{})
     a.reload()
     a.once("dialog",lambda d:d.accept())
@@ -114,6 +118,6 @@ with sync_playwright() as pw:
     expect(a.get_by_role("heading",name="You lost ·",exact=False)).to_be_visible(timeout=12000)
     ended=api("/arena",tokens[0])[0]
     assert ended["finishReason"]=="FORFEIT" and ended["winner"]==names[1]
-    assert api("/players/"+str(b.evaluate("JSON.parse(localStorage.user).id")),tokens[1])["player"]["wins"]==before[1]["wins"]+1
+    assert api(profiles[1],tokens[1])["player"]["wins"]==before[1]["wins"]+1
     print("PASS: an accepted practice submission changes no rating; confirmed forfeit awards opponent one win.")
     browser.close()

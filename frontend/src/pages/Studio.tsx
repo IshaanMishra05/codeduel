@@ -3,6 +3,8 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { ArrowLeft, Maximize2, Minimize2, Play, FileCode2 } from "lucide-react";
 import { isAxiosError } from "axios";
+import { SessionStatus } from "../components/ProtectedRoute";
+import { readDraft, saveDraft } from "../services/drafts";
 import { Catalog } from "./Catalog";
 import "./Studio.css";
 import client, { problemsAPI } from "../services/api";
@@ -103,7 +105,8 @@ function Draft({
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
   }, [focused]);
-  const user = useAuthStore((s) => s.user);
+  const { user, status } = useAuthStore();
+  if (status !== "ready") return <SessionStatus />;
   const prefix =
     "codeduel:draft:" +
     (user?.id ?? "guest") +
@@ -178,8 +181,9 @@ function Draft({
         <Buffer
           key={prefix + language}
           storageKey={prefix + language}
+          owner={user ? "@" + user.username : "Guest"}
           guestKey={
-            user && !duel && state?.fromGuest
+            user && !duel && state?.guestRecipient === user.id
               ? "codeduel:draft:guest:" + problem.id + ":" + language
               : undefined
           }
@@ -216,32 +220,25 @@ function Draft({
     </section>
   );
 }
-function readDraft(key: string) {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
 function Buffer({
   storageKey,
+  owner,
   guestKey,
   language,
   submitPath,
   enabled,
 }: {
   storageKey: string;
+  owner: string;
   guestKey?: string;
   submitPath?: string;
   enabled: boolean;
   language: string;
 }) {
-  const [value, setValue] = useState(
-      () => readDraft(storageKey) ?? templates[language],
-    ),
-    [status, setStatus] = useState("Local draft");
+  const [draft, setDraft] = useState(() => readDraft(storageKey));
+  const value = draft.value ?? templates[language];
   const [guest, setGuest] = useState(() =>
-    guestKey ? readDraft(guestKey) : null,
+    guestKey ? readDraft(guestKey).value : null,
   );
   const [busy, setBusy] = useState(false),
     [verdict, setVerdict] = useState("");
@@ -271,14 +268,8 @@ function Buffer({
       setBusy(false);
     }
   };
-  const write = (v: string) => {
-    setValue(v);
-    try {
-      localStorage.setItem(storageKey, v);
-      setStatus("Saved on this device");
-    } catch {
-      setStatus("Device storage unavailable");
-    }
+  const write = (value: string) => {
+    setDraft({ value, status: saveDraft(storageKey, value) });
   };
   return (
     <>
@@ -315,7 +306,9 @@ function Buffer({
         <Editor value={value} language={language} onChange={write} />
       </Suspense>
       <div className="editor-status">
-        <small className="saved">{status}</small>
+        <small className="saved" role="status">
+          {owner} · {draft.status}
+        </small>
         {submitPath && (
           <div className="judge-controls">
             <button

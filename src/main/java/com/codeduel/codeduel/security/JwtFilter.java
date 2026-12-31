@@ -56,10 +56,18 @@ public class JwtFilter extends OncePerRequestFilter {
                 return;
             }
             playerId = browserSession.playerId(token).orElse(null);
+            // Another tab can replace the cookie before this tab receives its change event.
+            // The editor's expected owner can reject a request, never authenticate it.
+            String expected = request.getHeader("X-CodeDuel-Player");
+            if (expected != null && playerId != null && !expected.equals(playerId.toString())) {
+                response.setStatus(HttpServletResponse.SC_PRECONDITION_FAILED);
+                return;
+            }
         }
 
         if (playerId != null && SecurityContextHolder.getContext().getAuthentication() == null) {
             userRepository.findById(playerId).ifPresent(user -> {
+                request.setAttribute("codeduel.player", user);
                 var authorities = List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()));
                 SecurityContextHolder.getContext().setAuthentication(
                         new UsernamePasswordAuthenticationToken(user.getUsername(), null, authorities));

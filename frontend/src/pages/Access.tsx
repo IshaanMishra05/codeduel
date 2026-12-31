@@ -41,7 +41,7 @@ export function Access({ register = false }: { register?: boolean }) {
       if (backToPractice)
         navigate("/practice/" + state.problem, {
           replace: true,
-          state: { language: state.language, fromGuest: true },
+          state: { language: state.language, guestRecipient: data.user.id },
         });
       else navigate("/duel", { replace: true });
     } catch (err) {

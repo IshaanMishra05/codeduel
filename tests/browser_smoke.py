@@ -7,6 +7,108 @@ from playwright.sync_api import sync_playwright, expect
 base = os.environ.get("CODEDUEL_URL", "http://127.0.0.1:5173")
 shots = Path("docs/screenshots")
 shots.mkdir(parents=True, exist_ok=True)
+
+
+def check_draft_owners(browser, practice_url, names, blocked):
+    context = browser.new_context()
+    if blocked:
+        context.add_init_script("""
+            Object.defineProperty(window, 'localStorage', {
+                get() { throw new DOMException('Storage blocked', 'SecurityError') }
+            })
+        """)
+    else:
+        # Exercise storage events independently of the channel used when storage is blocked.
+        context.add_init_script("window.BroadcastChannel = undefined")
+    editor, account = context.new_page(), context.new_page()
+    errors = []
+    for page in (editor, account):
+        page.on("pageerror", lambda error: errors.append(str(error)))
+    editor.goto(practice_url)
+    status = editor.locator(".saved")
+    lines = editor.locator(".view-lines").first
+    language = editor.get_by_label("Editor language")
+    expect(status).to_contain_text("Guest")
+
+    def login(player):
+        account.goto(base + "/login")
+        account.get_by_label("Username", exact=True).fill(player)
+        account.get_by_label("Password", exact=True).fill("local-browser-test")
+        account.get_by_role("button", name="Log In").click()
+        expect(account).to_have_url(base + "/duel")
+        expect(status).to_contain_text("@" + player)
+
+    def edit(source, temporary=blocked):
+        editor.bring_to_front()
+        lines.click()
+        editor.keyboard.press("Control+a")
+        editor.keyboard.type(source)
+        expect(lines).to_contain_text(source)
+        expect(status).to_contain_text("Tab only" if temporary else "Saved on this device")
+
+    login(names[0])
+    session = editor.request.get(base + "/api/auth/session")
+    assert session.json()["username"] == names[0] and "no-store" in session.headers["cache-control"]
+    assert not {"email", "password", "token"}.intersection(session.json())
+    edit("#firstDraft")
+    language.select_option("java")
+    expect(lines).to_contain_text("Main")
+    language.select_option("python")
+    expect(lines).to_contain_text("firstDraft")
+
+    login(names[1])
+    expect(lines).to_contain_text("Write your solution")
+    edit("#secondDraft")
+    account.get_by_role("button", name="Sign out").click()
+    expect(account).to_have_url(base + "/")
+    expect(status).to_contain_text("Guest")
+    expect(lines).to_contain_text("Write your solution")
+    assert editor.request.get(base + "/api/auth/session").status == 204
+    if not blocked:
+        # A stale cache must not unlock a signed-out player's private buffer on reload.
+        editor.evaluate("p => localStorage.setItem('user', JSON.stringify(p))", session.json())
+        editor.reload()
+        expect(status).to_contain_text("Guest")
+        expect(lines).to_contain_text("Write your solution")
+
+    login(names[0])
+    expect(lines).to_contain_text("firstDraft")
+    account.close()
+    if not blocked:
+        # Change the real cookie without notifying the editor. Its stale submission must fail.
+        editor.bring_to_front()
+        submit = editor.get_by_role("button", name="Submit solution")
+        expect(submit).to_be_enabled()
+        login_response = editor.request.post(base + "/api/auth/login",
+            headers={"X-CodeDuel-Client": "1"},
+            data={"username": names[1], "password": "local-browser-test"})
+        assert login_response.ok
+        with editor.expect_response("**/api/arena/practice/*") as submission:
+            submit.click()
+        assert submission.value.status == 412
+        expect(status).to_contain_text("@" + names[1])
+        expect(lines).to_contain_text("secondDraft")
+        # A failed write must take precedence over the older saved copy while this tab stays open.
+        editor.evaluate("""() => {
+            Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError') }
+        }""")
+        edit("#unsavedEdit", temporary=True)
+        language.select_option("java")
+        expect(lines).to_contain_text("Main")
+        language.select_option("python")
+        expect(lines).to_contain_text("unsavedEdit")
+        editor.route("**/api/auth/session", lambda route: route.abort("internetdisconnected"))
+        editor.reload()
+        expect(editor.get_by_role("alert")).to_contain_text("drafts are hidden")
+        expect(editor.locator(".monaco-editor")).to_have_count(0)
+        editor.unroute("**/api/auth/session")
+        editor.get_by_role("button", name="Retry connection").click()
+        expect(lines).to_contain_text("secondDraft")
+    assert not errors, errors
+    context.close()
+    print("PASS: cross-tab switch, logout and draft isolation with", "blocked storage" if blocked else "storage events")
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"), args=["--no-sandbox"])
     a, b = [browser.new_context(viewport={"width":1440,"height":960}).new_page() for _ in range(2)]
@@ -147,4 +249,6 @@ with sync_playwright() as pw:
     expect(b.get_by_role("button",name="Find opponent")).to_be_enabled()
     assert not errors, errors
     print("PASS: landing, mobile, command search, problem search, editor persistence, registration, queue cancellation, pairing, reconnect, close, history, leaderboard, admin route")
+    for blocked in (False, True):
+        check_draft_owners(browser, practice_url, names, blocked)
     browser.close()

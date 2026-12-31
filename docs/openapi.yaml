@@ -6,7 +6,9 @@ info:
     Practice, ranked and casual arenas, player statistics and administration.
     API clients use a bearer token. The browser sends X-CodeDuel-Client with value 1
     on login or signup to receive an HttpOnly cookie and must send the same header
-    on all state-changing requests made with that cookie.
+    on all state-changing requests made with that cookie. Browser clients can
+    supply X-CodeDuel-Player with the expected player ID. A different active
+    cookie identity returns 412 before the operation is processed.
 servers:
 - url: /api
 paths:
@@ -57,6 +59,22 @@ paths:
               required:
               - username
               - password
+  /auth/session:
+    get:
+      summary: Resolve the current player without caching identity in the browser
+      security:
+      - {}
+      - bearer: []
+      - browser: []
+      responses:
+        '200':
+          description: Authenticated player
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '204':
+          description: No active session
   /auth/logout:
     post:
       summary: Revoke the browser session and clear the cookie
