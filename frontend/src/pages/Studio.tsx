@@ -1,13 +1,14 @@
 import { useJudge, displayLanguage } from "../services/useJudge";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { ArrowLeft, Maximize2, Minimize2, Play, FileCode2 } from "lucide-react";
+import { ArrowLeft, Maximize2, Minimize2, FileCode2 } from "lucide-react";
 import { isAxiosError } from "axios";
 import { SessionStatus } from "../components/ProtectedRoute";
 import { readDraft, saveDraft } from "../services/drafts";
 import { Catalog } from "./Catalog";
 import "./Studio.css";
-import client, { problemsAPI } from "../services/api";
+import { SubmissionControls } from "../components/SubmissionControls";
+import { problemsAPI } from "../services/api";
 import { useAuthStore } from "../store";
 import type { Problem } from "../types";
 const Editor = lazy(() => import("../components/Editor"));
@@ -256,34 +257,6 @@ function Buffer({
   const [guest, setGuest] = useState(() =>
     guestKey ? readDraft(guestKey).value : null,
   );
-  const [busy, setBusy] = useState(false),
-    [verdict, setVerdict] = useState("");
-  const submit = async () => {
-    if (!submitPath || busy || !enabled) return;
-    setBusy(true);
-    setVerdict("Judging…");
-    try {
-      const r = await client.post<{ verdict: string }>(
-        submitPath,
-        { requestId: crypto.randomUUID(), source: value, language },
-        { timeout: 50000 },
-      );
-      setVerdict(r.data.verdict.replaceAll("_", " "));
-    } catch (error) {
-      const code = isAxiosError(error) ? error.response?.status : undefined;
-      setVerdict(
-        code === 429
-          ? "Too many submissions. Wait a minute and retry."
-          : code === 409
-            ? submitPath.includes("practice")
-              ? "This problem has no test suite yet."
-              : "This match is closed."
-            : "Submission unavailable. Check your connection and retry.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
   const write = (value: string) => {
     setDraft({ value, status: saveDraft(storageKey, value) });
   };
@@ -326,19 +299,13 @@ function Buffer({
           {owner} · {draft.status}
         </small>
         {submitPath && (
-          <div className="judge-controls">
-            <button
-              className="primary"
-              disabled={!enabled || busy || !value.trim()}
-              onClick={submit}
-            >
-              <Play size={14} fill="currentColor" aria-hidden="true" />
-              {busy ? "Judging…" : "Submit solution"}
-            </button>
-            <output data-verdict={verdict} aria-live="polite">
-              {verdict}
-            </output>
-          </div>
+          <SubmissionControls
+            scope={storageKey}
+            path={submitPath}
+            source={value}
+            language={language}
+            enabled={enabled}
+          />
         )}
       </div>
     </>

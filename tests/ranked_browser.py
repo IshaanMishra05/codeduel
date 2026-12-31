@@ -63,8 +63,34 @@ with sync_playwright() as pw:
     a.locator(".monaco-editor").wait_for()
     title=a.locator(".studio h1").inner_text()
     set_code(a,"print('wrong')")
+
+    # Let the real worker finish, but lose the HTTP response before the editor sees it.
+    submit_url = BASE + "/api/arena/" + str(waiting["id"]) + "/submit"
+    requests, completed = [], []
+    def drop_verdict(route):
+        response = route.fetch(timeout=50000)
+        completed.append((response.status, response.json(), a.locator(".judge-controls button").is_disabled(),
+                          a.locator(".judge-controls output").inner_text()))
+        route.abort("connectionreset")
+
+    a.on("request", lambda req: requests.append(req.post_data_json) if req.url == submit_url else None)
+    a.route(submit_url, drop_verdict, times=1)
     a.get_by_role("button",name="Submit solution").click()
+    retry = a.get_by_role("button", name="Retry submission")
+    expect(retry).to_be_enabled(timeout=55000)
+    assert completed == [(200, {"verdict": "WRONG_ANSWER"}, True, "Judging…")], completed
+    assert len(requests) == 1
+    a.reload()
+    expect(retry).to_be_enabled(timeout=15000)
+    assert len(requests) == 1  # reopening must not submit automatically
+    retry.click()
     expect(a.locator("output")).to_have_text("WRONG ANSWER",timeout=20000)
+    assert len(requests) == 2 and requests[0] == requests[1]
+    assert uuid.UUID(requests[0]["requestId"]).version == 4
+    changed = dict(requests[0], source=solutions[title])
+    conflict = a.request.post(submit_url, headers={"X-CodeDuel-Client": "1"}, data=changed)
+    assert conflict.status == 409
+    print("PASS: dropped ranked response, pending controls, reload and same-ID retry.")
     assert all(api(profile,t)["player"]["eloRating"]==1200 for profile,t in zip(profiles,tokens))
     profile_path=profiles[0]
     # Public analytics must never reveal the active draw.
@@ -72,6 +98,7 @@ with sync_playwright() as pw:
     set_code(a,solutions[title])
     a.get_by_role("button",name="Submit solution").click()
     expect(a.get_by_role("heading",name="You won · +16 Elo")).to_be_visible(timeout=30000)
+    assert len(requests) == 3 and requests[2]["requestId"] != requests[0]["requestId"]
     expect(b.get_by_role("heading",name="You lost · −16 Elo")).to_be_visible(timeout=15000)
     a.screenshot(path=shots/"ranked-result.png",full_page=True,animations="disabled")
     stats=api(profile_path,tokens[1])
@@ -108,8 +135,23 @@ with sync_playwright() as pw:
     assert all(api(profile,t)["player"]["matchesPlayed"]==2 for profile,t in zip(profiles,tokens))
     print("PASS: wrong answer leaves 1200/1200; verified win gives 1216/1184; concurrent accepts and retry score once.")
     before=[api(profile,t)["player"] for profile,t in zip(profiles,tokens)]
-    practice=api("/arena/practice/"+str(problem["id"]), tokens[0], payloads[0])
-    assert practice["verdict"]=="ACCEPTED"
+    practice_path = "/arena/practice/" + str(problem["id"])
+    def practice():
+        return api(practice_path, tokens[0], payloads[0])["verdict"]
+    with ThreadPoolExecutor(2) as pool:
+        pair = [pool.submit(practice) for _ in range(2)]
+        verdicts = [future.result() for future in pair]
+    assert "ACCEPTED" in verdicts and set(verdicts) <= {"PENDING", "ACCEPTED"}, verdicts
+    # More retries than the per-minute admission limit must replay the result.
+    assert all(practice() == "ACCEPTED" for _ in range(13))
+    for token, body in [(tokens[1], payloads[0]), (tokens[0], dict(payloads[0], source="print(0)"))]:
+        try:
+            api(practice_path, token, body)
+        except urllib.error.HTTPError as error:
+            assert error.code == 409
+        else:
+            raise AssertionError("Reused request ID accepted for another player or solution")
+    print("PASS: concurrent practice requests, quota-free replay and request ownership.")
     assert api(profiles[0],tokens[0])["player"]==before[0]
     for token in tokens: session=api("/arena?ranked=true",token,{})
     a.reload()

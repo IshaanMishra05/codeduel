@@ -281,7 +281,8 @@ paths:
       schema:
         type: integer
     post:
-      summary: Judge a solution against hidden cases
+      summary: Judge a ranked solution or retrieve its existing verdict
+      description: Repeat the same request ID, session, player, language and source to check an unconfirmed attempt.
       security:
       - bearer: []
       - browser: []
@@ -305,7 +306,7 @@ paths:
               - requestId
       responses:
         '200':
-          description: Verdict
+          description: PENDING while the worker runs, otherwise the stored verdict.
           content:
             application/json:
               schema:
@@ -314,7 +315,7 @@ paths:
                   verdict:
                     type: string
         '409':
-          description: Session closed or no suite
+          description: Session closed, no suite or request ID already bound to another submission.
         '429':
           description: Admission limit
   /arena/practice/{id}:
@@ -325,7 +326,8 @@ paths:
       schema:
         type: integer
     post:
-      summary: Judge a solution against hidden cases
+      summary: Judge a practice solution or retrieve its existing verdict
+      description: Supply a UUID for idempotent retries within 24 hours. Omitting it always creates a new attempt.
       security:
       - bearer: []
       - browser: []
@@ -348,7 +350,7 @@ paths:
               - language
       responses:
         '200':
-          description: Verdict
+          description: PENDING while the worker runs, otherwise the stored verdict.
           content:
             application/json:
               schema:
@@ -357,9 +359,11 @@ paths:
                   verdict:
                     type: string
         '409':
-          description: Session closed or no suite
+          description: No suite or request ID already bound to another submission.
         '429':
           description: Admission limit
+        '503':
+          description: Worker unavailable for a new submission.
   /admin/judge-cases/{id}:
     parameters: *id003
     get:

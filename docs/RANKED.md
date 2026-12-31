@@ -10,7 +10,13 @@ The API keeps source code and raw judge output out of the opponent's responses. 
 
 The first passing verdict that Spring Boot commits while the match is active wins. A PostgreSQL row lock serializes accepted verdicts, expiry and forfeiture. The transaction locks the two player rows in ID order, computes Elo with K=32, updates both ratings, records the win and loss, and closes the match with its winner and rating delta. If the transaction rolls back, all of those writes roll back. Two players starting at 1200 finish at 1216 and 1184. If a ranked session reaches one hour without settlement, it closes unrated.
 
-The submission API authenticates the player, verifies membership and reserves a unique request ID. Judging runs outside the database transaction. Duplicate IDs return the persisted verdict. The case snapshot taken when the session opens ensures that later administrator edits apply only to future ranked sessions. Tests compare output by whitespace-separated tokens.
+The submission API authenticates the player, verifies membership and reserves a unique request ID. Judging runs outside the database transaction. The case snapshot taken when the session opens ensures that later administrator edits apply only to future ranked sessions. Tests compare output by whitespace-separated tokens.
+
+## Recover a submission
+
+If a response is lost, choose **Retry submission** with the original draft. If the server reports `PENDING`, use **Check verdict**. Both actions send the same request ID. A draft change starts a new attempt on submission. Reloading never submits automatically. The editor can recover an outstanding ID for 24 hours in the same tab when session storage and the matching draft are available. With storage blocked, keep the page open.
+
+Ranked and practice requests have separate ID namespaces. Send the same UUID, player, target, language and exact source to retrieve a result without another judge run or quota charge. Flyway V10 stores a fingerprint for new submissions and leaves prior ranked records intact. Practice IDs are optional for older clients and practice receipts are eligible for cleanup after 24 hours. A retry of a reservation still pending after two minutes marks it as `JUDGE_ERROR`. A new run after a terminal verdict needs a fresh UUID.
 
 ## Worker setup
 

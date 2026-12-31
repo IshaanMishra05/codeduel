@@ -289,13 +289,15 @@
   border-radius: 8px;
 }
 .judge-controls output {
+  overflow-wrap: anywhere;
   font: 12px var(--mono);
   color: var(--coral);
 }
 .judge-controls output[data-verdict="ACCEPTED"] {
   color: var(--lime);
 }
-.judge-controls output[data-verdict="Judging…"] {
+.judge-controls output[data-phase="sending"],
+.judge-controls output[data-phase="pending"] {
   color: var(--ice);
 }
 .studio.focus-studio {

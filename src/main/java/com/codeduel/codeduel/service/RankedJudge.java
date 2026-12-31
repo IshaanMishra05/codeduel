@@ -3,7 +3,10 @@ package com.codeduel.codeduel.service;
 import java.net.URI;
 import java.net.http.*;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -24,7 +27,7 @@ public class RankedJudge {
 
   public record Verdict(String verdict) {}
 
-  private record Attempt(long sessionId, long userId, String verdict) {}
+  private record Attempt(long targetId, long userId, String verdict, String payloadHash) {}
 
   private record Duel(long hostId, Long guestId, long problemId, boolean ranked, boolean live) {}
 
@@ -99,14 +102,48 @@ public class RankedJudge {
     return db.sql("SELECT id FROM users WHERE username=?").param(name).query(Long.class).single();
   }
 
-  public String submit(long id, String name, UUID key, String source, String language) {
-    if (key == null
-        || source == null
+  private static String payloadHash(String source, String language) {
+    if (source == null
         || source.isBlank()
         || source.getBytes(StandardCharsets.UTF_8).length > 32768
         || !List.of("python", "java", "cpp").contains(language == null ? "" : language))
       throw failure(HttpStatus.BAD_REQUEST, "A submission of at most 32 KiB is required");
+    try {
+      var digest = MessageDigest.getInstance("SHA-256");
+      digest.update(language.getBytes(StandardCharsets.UTF_8));
+      digest.update((byte) 0);
+      return HexFormat.of().formatHex(digest.digest(source.getBytes(StandardCharsets.UTF_8)));
+    } catch (NoSuchAlgorithmException impossible) {
+      throw new IllegalStateException(impossible);
+    }
+  }
+
+  // Replays must work even when all worker slots are busy or the judge is offline.
+  private String replay(boolean practice, UUID key, long user, long target, String hash) {
+    var attempt = db.sql(practice
+            ? "SELECT problem_id AS target_id,user_id,verdict,payload_hash FROM practice_attempts WHERE request_id=?"
+            : "SELECT session_id AS target_id,user_id,verdict,payload_hash FROM duel_attempts WHERE request_id=?")
+        .param(key).query(Attempt.class).optional().orElse(null);
+    if (attempt == null) return null;
+    if (attempt.userId() != user || attempt.targetId() != target
+        || (attempt.payloadHash() != null && !hash.equals(attempt.payloadHash())))
+      throw failure(HttpStatus.CONFLICT, "Request ID in use");
+    if ("PENDING".equals(attempt.verdict())) {
+      String table = practice ? "practice_attempts" : "duel_attempts";
+      int expired = db.sql("UPDATE " + table + " SET verdict='JUDGE_ERROR' WHERE request_id=?"
+              + " AND verdict='PENDING' AND created_at < now()-interval '2 minutes'")
+          .param(key).update();
+      if (expired > 0) return "JUDGE_ERROR";
+    }
+    return attempt.verdict();
+  }
+
+  public String submit(long id, String name, UUID key, String source, String language) {
+    if (key == null) throw failure(HttpStatus.BAD_REQUEST, "A request ID is required");
+    String hash = payloadHash(source, language);
     long user = player(name);
+    String previous = replay(false, key, user, id, hash);
+    if (previous != null) return previous;
     if (!capacity.tryAcquire()) throw failure(HttpStatus.TOO_MANY_REQUESTS, "Judge busy");
     try {
       // Reserve the attempt before external execution. Never hold a database lock while code runs.
@@ -121,19 +158,8 @@ AND created_at < now()-interval '2 minutes'
 """)
                     .param(id)
                     .update();
-                var existing =
-                    db.sql(
-                            "SELECT session_id,user_id,verdict FROM duel_attempts WHERE"
-                                + " request_id=?")
-                        .param(key)
-                        .query(Attempt.class)
-                        .optional();
-                if (existing.isPresent()) {
-                  var a = existing.get();
-                  if (a.userId() != user || a.sessionId() != id)
-                    throw failure(HttpStatus.CONFLICT, "Request ID in use");
-                  return new Reservation(a.verdict(), List.of());
-                }
+                String existing = replay(false, key, user, id, hash);
+                if (existing != null) return new Reservation(existing, List.of());
                 if (!duel.ranked() || !duel.live())
                   throw failure(HttpStatus.CONFLICT, "Ranked session is no longer active");
                 int count =
@@ -154,14 +180,16 @@ AND created_at < now()-interval '2 minutes'
                         .list();
                 if (cases.isEmpty())
                   throw failure(HttpStatus.CONFLICT, "Problem has no judge cases");
-                db.sql(
-                        "INSERT INTO duel_attempts(request_id,session_id,user_id,verdict,language)"
-                            + " VALUES(?,?,?,'PENDING',?)")
+                int inserted = db.sql(
+                        "INSERT INTO duel_attempts(request_id,session_id,user_id,verdict,language,payload_hash)"
+                            + " VALUES(?,?,?,'PENDING',?,?) ON CONFLICT (request_id) DO NOTHING")
                     .param(key)
                     .param(id)
                     .param(user)
                     .param(language)
+                    .param(hash)
                     .update();
+                if (inserted == 0) throw failure(HttpStatus.CONFLICT, "Request ID in use");
                 return new Reservation(null, cases);
               });
       if (reservation.verdict() != null) return reservation.verdict();
@@ -169,15 +197,13 @@ AND created_at < now()-interval '2 minutes'
       return tx.execute(
           status -> {
             var duel = lockDuel(id, user);
-            String result = verdict;
-            if (verdict.equals("ACCEPTED")) {
-              if (duel.live()) settle(id, duel, user, "SOLVED");
-              else result = "MATCH_CLOSED";
-            }
-            db.sql("UPDATE duel_attempts SET verdict=? WHERE request_id=?")
+            String result = verdict.equals("ACCEPTED") && !duel.live() ? "MATCH_CLOSED" : verdict;
+            int finished = db.sql("UPDATE duel_attempts SET verdict=? WHERE request_id=? AND verdict='PENDING'")
                 .param(result)
                 .param(key)
                 .update();
+            if (finished == 0) return "JUDGE_ERROR";
+            if (result.equals("ACCEPTED")) settle(id, duel, user, "SOLVED");
             return result;
           });
     } finally {
@@ -185,37 +211,58 @@ AND created_at < now()-interval '2 minutes'
     }
   }
 
-  public String practice(long problem, String name, String source, String language) {
-    if (source == null
-        || source.isBlank()
-        || source.getBytes(StandardCharsets.UTF_8).length > 32768
-        || !languages().contains(language))
-      throw failure(HttpStatus.BAD_REQUEST, "Unsupported submission");
+  public String practice(long problem, String name, UUID requestId, String source, String language) {
+    // Older practice clients may omit the key. Each such request is a new run.
+    UUID key = requestId == null ? UUID.randomUUID() : requestId;
+    String hash = payloadHash(source, language);
+    long user = player(name);
+    String previous = replay(true, key, user, problem, hash);
+    if (previous != null) return previous;
+    var supported = languages();
+    if (supported.isEmpty()) throw failure(HttpStatus.SERVICE_UNAVAILABLE, "Judge unavailable");
+    if (!supported.contains(language)) throw failure(HttpStatus.BAD_REQUEST, "Unsupported language");
     if (!capacity.tryAcquire()) throw failure(HttpStatus.TOO_MANY_REQUESTS, "Judge busy");
     try {
-      int admitted =
-          db.sql(
-                  """
+      var reservation = tx.execute(status -> reservePractice(problem, user, key, hash));
+      if (reservation.verdict() != null) return reservation.verdict();
+      String verdict = evaluate(new Job(language, source, reservation.cases()));
+      int finished = db.sql("UPDATE practice_attempts SET verdict=? WHERE request_id=? AND verdict='PENDING'")
+          .param(verdict).param(key).update();
+      return finished == 1 ? verdict : "JUDGE_ERROR";
+    } finally {
+      capacity.release();
+    }
+  }
+
+  private Reservation reservePractice(long problem, long user, UUID key, String hash) {
+    var cases = db.sql("SELECT input,expected FROM judge_cases WHERE problem_id=? ORDER BY id")
+        .param(problem).query(Case.class).list();
+    if (cases.isEmpty()) throw failure(HttpStatus.CONFLICT, "No test suite for this problem");
+    // The unique insert and rate-limit charge commit together before worker I/O.
+    int claimed = db.sql("""
+        INSERT INTO practice_attempts(request_id,user_id,problem_id,payload_hash)
+        VALUES (?,?,?,?) ON CONFLICT (request_id) DO NOTHING
+        """).param(key).param(user).param(problem).param(hash).update();
+    if (claimed == 0) {
+      String existing = replay(true, key, user, problem, hash);
+      if (existing == null) throw failure(HttpStatus.CONFLICT, "Request expired");
+      return new Reservation(existing, List.of());
+    }
+    int admitted = db.sql("""
 INSERT INTO practice_limits(user_id,window_start,attempts) VALUES (?,now(),1)
 ON CONFLICT(user_id) DO UPDATE SET
  attempts=CASE WHEN practice_limits.window_start<now()-interval '1 minute' THEN 1 ELSE practice_limits.attempts+1 END,
  window_start=CASE WHEN practice_limits.window_start<now()-interval '1 minute' THEN now() ELSE practice_limits.window_start END
 WHERE practice_limits.window_start<now()-interval '1 minute' OR practice_limits.attempts<12
-""")
-              .param(player(name))
-              .update();
-      if (admitted == 0)
-        throw failure(HttpStatus.TOO_MANY_REQUESTS, "Practice submission limit reached");
-      var cases =
-          db.sql("SELECT input,expected FROM judge_cases WHERE problem_id=? ORDER BY id")
-              .param(problem)
-              .query(Case.class)
-              .list();
-      if (cases.isEmpty()) throw failure(HttpStatus.CONFLICT, "No test suite for this problem");
-      return evaluate(new Job(language, source, cases));
-    } finally {
-      capacity.release();
-    }
+""").param(user).update();
+    if (admitted == 0)
+      throw failure(HttpStatus.TOO_MANY_REQUESTS, "Practice submission limit reached");
+    db.sql("""
+        DELETE FROM practice_attempts WHERE request_id IN (
+          SELECT request_id FROM practice_attempts WHERE created_at < now()-interval '1 day'
+          ORDER BY created_at LIMIT 100 FOR UPDATE SKIP LOCKED)
+        """).update();
+    return new Reservation(null, cases);
   }
 
   private record Reservation(String verdict, List<Case> cases) {}

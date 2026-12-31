@@ -25,7 +25,12 @@ public class RankedController {
   public RankedJudge.Verdict practice(
       @PathVariable long id, @RequestBody Submission submission, Principal actor) {
     return new RankedJudge.Verdict(
-        judge.practice(id, actor.getName(), submission.source(), submission.language()));
+        judge.practice(
+            id,
+            actor.getName(),
+            submission.requestId(),
+            submission.source(),
+            submission.language()));
   }
 
   @PostMapping("/{id}/submit")
