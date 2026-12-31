@@ -1,5 +1,6 @@
 import "./App.css";
-import { Routes, Route, Link } from "react-router-dom";
+import { useEffect } from "react";
+import { Routes, Route, Link, useLocation } from "react-router-dom";
 import { Shell } from "./components/Shell";
 import { Landing } from "./pages/Landing";
 import { Profile } from "./pages/Profile";
@@ -8,8 +9,20 @@ import { Arena } from "./pages/Arena";
 import { AdminPage } from "./pages/AdminPage";
 import { Access } from "./pages/Access";
 import { LeaderboardPage } from "./pages/LeaderboardPage";
-import { ProtectedRoute } from "./components/ProtectedRoute";
+import { LoginRedirect, ProtectedRoute } from "./components/ProtectedRoute";
+import { useAuthStore } from "./store";
+import { isWorkspace } from "./services/workspace";
+
 export default function App() {
+  const { pathname } = useLocation();
+  const expired = useAuthStore((s) => s.status === "expired");
+  const resume = expired && isWorkspace(pathname);
+  useEffect(() => {
+    // Consume the expiry once, on the login screen or an unaffected public page.
+    if (expired && !resume && useAuthStore.getState().status === "expired")
+      useAuthStore.setState({ status: "ready" });
+  }, [expired, resume]);
+  if (resume) return <LoginRedirect expired />;
   return (
     <>
       <Shell />

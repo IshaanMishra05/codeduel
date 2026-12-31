@@ -4,6 +4,7 @@ import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { isAxiosError } from "axios";
 import { useAuthStore } from "../store";
 import { authAPI } from "../services/api";
+import { isWorkspace } from "../services/workspace";
 import "./Access.css";
 
 export function Access({ register = false }: { register?: boolean }) {
@@ -13,6 +14,7 @@ export function Access({ register = false }: { register?: boolean }) {
   const [saving, setSaving] = useState(false);
   const [show, setShow] = useState(false);
   const [error, setError] = useState("");
+  const returnTo = isWorkspace(state?.returnTo) ? state.returnTo : null;
   const backToPractice =
     typeof state?.problem === "string" && /^\d+$/.test(state.problem);
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -38,7 +40,8 @@ export function Access({ register = false }: { register?: boolean }) {
           )
         : await authAPI.login(username, password);
       setUser(data.user);
-      if (backToPractice)
+      if (returnTo) navigate(returnTo, { replace: true });
+      else if (backToPractice)
         navigate("/practice/" + state.problem, {
           replace: true,
           state: { language: state.language, guestRecipient: data.user.id },
@@ -91,13 +94,20 @@ export function Access({ register = false }: { register?: boolean }) {
           {register ? "Pick your handle" : "Welcome back"}
           <span>.</span>
         </h1>
-        <p>
-          {backToPractice
-            ? "Continue where you left off in practice."
-            : register
-              ? "Your username will appear on the leaderboard."
-              : "Sign in to join a duel or submit a solution."}
-        </p>
+        {returnTo && state.expired && !register ? (
+          <p role="status">
+            <span>Session expired.</span> Sign in again to return to your
+            workspace.
+          </p>
+        ) : (
+          <p>
+            {backToPractice
+              ? "Continue where you left off in practice."
+              : register
+                ? "Your username will appear on the leaderboard."
+                : "Sign in to join a duel or submit a solution."}
+          </p>
+        )}
         <form onSubmit={submit}>
           <label>
             Username

@@ -9,6 +9,113 @@ shots = Path("docs/screenshots")
 shots.mkdir(parents=True, exist_ok=True)
 
 
+def expect_session_locked(page):
+    # Monaco's two announcement regions can outlive the editor in this document.
+    panel = page.locator(".page")
+    expect(panel.get_by_role("alert")).to_contain_text("drafts are hidden")
+    expect(panel.get_by_role("button", name="Retry connection")).to_be_visible()
+    expect(page.locator(".monaco-editor")).to_have_count(0)
+    expect(page.get_by_label("Solution editor")).to_have_count(0)
+
+
+def check_session_expiry(browser, practice_url, names):
+    context = browser.new_context(reduced_motion="reduce")
+    page = context.new_page()
+    errors, submissions = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("request", lambda req: submissions.append(req.url) if "/api/arena/practice/" in req.url else None)
+
+    def login(player, password="local-browser-test"):
+        page.get_by_label("Username", exact=True).fill(player)
+        page.get_by_label("Password", exact=True).fill(password)
+        page.get_by_role("button", name="Log In").click()
+
+    def revoke():
+        # Revoke the real session independently, leaving the stale HttpOnly cookie in Chromium.
+        other = browser.new_context(storage_state={"cookies": context.cookies(), "origins": []})
+        try:
+            response = other.request.post(base + "/api/auth/logout", headers={"X-CodeDuel-Client": "1"})
+            assert response.status == 204
+        finally:
+            other.close()
+        assert page.request.get(base + "/api/auth/session").status == 204
+
+    # A guest deep link also returns to the requested route, without an expiry notice.
+    profile = base + "/profile?tab=history#recent"
+    page.goto(profile)
+    expect(page).to_have_url(base + "/login")
+    expired = page.get_by_role("status").filter(has_text="Session expired.")
+    expect(expired).to_have_count(0)
+    login(names[0])
+    expect(page).to_have_url(profile)
+    expect(page.locator(".personal-history")).to_be_visible()
+    revoke()
+    expect(expired).to_be_visible(timeout=12000)  # authenticated arena poll
+    page.set_viewport_size({"width": 360, "height": 760})
+    expect(expired).to_be_in_viewport()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    login(names[0])
+    expect(page).to_have_url(profile)
+    expect(page.locator(".personal-history")).to_be_visible()
+
+    workspace = practice_url + "?source=library#editor"
+    page.goto(workspace)
+    submit = page.get_by_role("button", name="Submit solution")
+    expect(submit).to_be_enabled()
+    lines = page.locator(".view-lines").first
+    page.evaluate("""() => {
+        Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError') }
+    }""")
+    lines.click()
+    page.keyboard.press("Control+a")
+    page.keyboard.type("#privateSolution")
+    expect(page.locator(".saved")).to_contain_text("Tab only")
+    revoke()
+    page.route("**/api/auth/session", lambda route: route.abort("internetdisconnected"))
+    with page.expect_response("**/api/arena/practice/*") as rejected:
+        submit.click()
+    assert rejected.value.status == 401
+    expect_session_locked(page)
+    expect(expired).to_have_count(0)
+    page.unroute("**/api/auth/session")
+    page.get_by_role("button", name="Retry connection").click()
+    expect(expired).to_be_visible()
+    expect(page).to_have_url(base + "/login")
+    assert "privateSolution" not in page.evaluate("JSON.stringify(history.state)")
+    login(names[0], "wrong-password")
+    expect(page.locator("form").get_by_role("alert")).to_contain_text("Couldn't sign in")
+    login(names[0])
+    expect(page).to_have_url(workspace)
+    expect(lines).to_contain_text("privateSolution")
+    expect(submit).to_be_enabled()
+    assert len(submissions) == 1, submissions
+
+    # An idle editor learns of expiry on focus, without first submitting anything.
+    language = page.get_by_label("Editor language")
+    language.select_option("cpp")
+    expect(lines).to_contain_text("iostream")
+    revoke()
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(expired).to_be_visible()
+    login(names[0])
+    expect(page).to_have_url(workspace)
+    expect(language).to_have_value("cpp")
+    language.select_option("python")
+    expect(lines).to_contain_text("privateSolution")
+    revoke()
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(expired).to_be_visible()
+    login(names[1])
+    expect(page).to_have_url(workspace)
+    expect(page.locator(".saved")).to_contain_text("@" + names[1])
+    expect(lines).to_contain_text("Write your solution")
+    expect(page.get_by_role("button", name="Load guest draft")).to_have_count(0)
+    assert not errors, errors
+    context.close()
+    print("PASS: session loss, retry, private draft recovery, language and account isolation.")
+
+
 def check_draft_owners(browser, practice_url, names, blocked):
     context = browser.new_context()
     if blocked:
@@ -99,8 +206,7 @@ def check_draft_owners(browser, practice_url, names, blocked):
         expect(lines).to_contain_text("unsavedEdit")
         editor.route("**/api/auth/session", lambda route: route.abort("internetdisconnected"))
         editor.reload()
-        expect(editor.get_by_role("alert")).to_contain_text("drafts are hidden")
-        expect(editor.locator(".monaco-editor")).to_have_count(0)
+        expect_session_locked(editor)
         editor.unroute("**/api/auth/session")
         editor.get_by_role("button", name="Retry connection").click()
         expect(lines).to_contain_text("secondDraft")
@@ -251,4 +357,5 @@ with sync_playwright() as pw:
     print("PASS: landing, mobile, command search, problem search, editor persistence, registration, queue cancellation, pairing, reconnect, close, history, leaderboard, admin route")
     for blocked in (False, True):
         check_draft_owners(browser, practice_url, names, blocked)
+    check_session_expiry(browser, practice_url, names)
     browser.close()
