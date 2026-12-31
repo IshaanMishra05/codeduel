@@ -11,6 +11,8 @@ import client, { problemsAPI } from "../services/api";
 import { useAuthStore } from "../store";
 import type { Problem } from "../types";
 const Editor = lazy(() => import("../components/Editor"));
+// A same-tab sign-in can remount either workspace, even with storage disabled.
+const editorLanguages = new Map<string, string>();
 const templates: Record<string, string> = {
   java: "public class Main {\n    public static void main(String[] args) {\n        \n    }\n}",
   python: "# Write your solution here\n",
@@ -25,6 +27,7 @@ export function Studio({
 }) {
   const route = useParams(),
     id = problemId ?? route.id;
+  const { user, status } = useAuthStore();
   const [problems, setProblems] = useState<Problem[]>([]),
     [err, setErr] = useState(false),
     [loaded, setLoaded] = useState(false),
@@ -68,31 +71,53 @@ export function Studio({
         </button>
       </main>
     );
-  if (id && p)
+  if (id && p) {
+    if (status !== "ready") return <SessionStatus />;
+    const prefix =
+      "codeduel:draft:" +
+      (user?.id ?? "guest") +
+      ":" +
+      (sessionId ? "ranked:" + sessionId + ":" : "") +
+      p.id +
+      ":";
     return (
-      <Draft key={p.id} problem={p} duel={!!problemId} sessionId={sessionId} />
+      <Draft
+        key={prefix}
+        prefix={prefix}
+        problem={p}
+        duel={!!problemId}
+        sessionId={sessionId}
+      />
     );
+  }
   return <Catalog problems={problems} loaded={loaded} missing={!!id} />;
 }
 function Draft({
+  prefix,
   problem,
   duel,
   sessionId,
 }: {
+  prefix: string;
   problem: Problem;
   duel: boolean;
   sessionId?: number;
 }) {
   const { state } = useLocation();
+  const user = useAuthStore((s) => s.user);
+  const languageKey = (duel ? "duel:" : "practice:") + prefix;
   const [language, setLanguage] = useState<string>(
     !duel &&
+      state?.guestRecipient === user?.id &&
       typeof state?.language === "string" &&
       Object.hasOwn(templates, state.language)
       ? state.language
-      : duel && !sessionId
-        ? "java"
-        : "python",
+      : editorLanguages.get(languageKey) ??
+        (duel && !sessionId ? "java" : "python"),
   );
+  useEffect(() => {
+    editorLanguages.set(languageKey, language);
+  }, [languageKey, language]);
   const languages = useJudge(!duel || !!sessionId);
   const supported = languages ?? [];
   const [focused, setFocused] = useState(false);
@@ -105,15 +130,6 @@ function Draft({
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
   }, [focused]);
-  const { user, status } = useAuthStore();
-  if (status !== "ready") return <SessionStatus />;
-  const prefix =
-    "codeduel:draft:" +
-    (user?.id ?? "guest") +
-    ":" +
-    (sessionId ? "ranked:" + sessionId + ":" : "") +
-    problem.id +
-    ":";
   return (
     <section
       className={"studio" + (focused ? " focus-studio" : "")}

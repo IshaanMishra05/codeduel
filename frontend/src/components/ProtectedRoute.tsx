@@ -1,5 +1,5 @@
 import { Fragment } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import { refreshSession, useAuthStore } from '../store'
 
 export function SessionStatus() {
@@ -13,9 +13,14 @@ export function SessionStatus() {
   )
 }
 
+export function LoginRedirect({ expired = false }: { expired?: boolean }) {
+  const { pathname, search, hash } = useLocation()
+  return <Navigate to="/login" replace state={{ returnTo: pathname + search + hash, expired }} />
+}
+
 export function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, status } = useAuthStore()
   if (status !== 'ready') return <SessionStatus />
-  if (!user) return <Navigate to="/login" replace />
+  if (!user) return <LoginRedirect />
   return <Fragment key={user.id}>{children}</Fragment>
 }
