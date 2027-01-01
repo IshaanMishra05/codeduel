@@ -66,6 +66,12 @@ with sync_playwright() as pw:
 
     # Let the real worker finish, but lose the HTTP response before the editor sees it.
     submit_url = BASE + "/api/arena/" + str(waiting["id"]) + "/submit"
+    supported = api("/arena/languages", tokens[0])["languages"]
+    for language in {"java", "cpp"} - set(supported):
+        # A stale client cannot spend an attempt on an editor-only language.
+        body = dict(language=language, source="unused", requestId=str(uuid.uuid4()))
+        rejected = a.request.post(submit_url, headers={"X-CodeDuel-Client": "1"}, data=body)
+        assert rejected.status == 400
     requests, completed = [], []
     def drop_verdict(route):
         response = route.fetch(timeout=50000)

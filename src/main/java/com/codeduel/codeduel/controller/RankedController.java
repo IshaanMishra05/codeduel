@@ -3,6 +3,8 @@ package com.codeduel.codeduel.controller;
 import com.codeduel.codeduel.service.RankedJudge;
 import java.security.Principal;
 import java.util.UUID;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -17,8 +19,9 @@ public class RankedController {
   public record Submission(UUID requestId, String language, String source) {}
 
   @GetMapping("/languages")
-  public RankedJudge.Languages languages() {
-    return new RankedJudge.Languages(judge.languages());
+  public ResponseEntity<RankedJudge.Languages> languages() {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+        .body(new RankedJudge.Languages(judge.languages()));
   }
 
   @PostMapping("/practice/{id}")

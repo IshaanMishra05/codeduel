@@ -58,7 +58,7 @@ export function Arena({ profile = false }: { profile?: boolean }) {
     };
   }, [version]);
   const current = history[0]?.phase === "CLOSED" ? undefined : history[0];
-  const languages = useJudge(!profile && !current);
+  const judge = useJudge(!profile && !current && ranked);
   async function act() {
     if (
       current?.ranked &&
@@ -78,6 +78,10 @@ export function Arena({ profile = false }: { profile?: boolean }) {
       setReady(false);
       setVersion((n) => n + 1);
     } catch (error) {
+      if (!current && ranked && isAxiosError(error) && error.response?.status === 503) {
+        judge.refresh();
+        return;
+      }
       if (current && isAxiosError(error) && error.response?.status === 409) {
         setNotice(
           current.phase === "WAITING"
@@ -107,7 +111,7 @@ export function Arena({ profile = false }: { profile?: boolean }) {
   const action = (
     <button
       className={current ? "secondary" : "primary"}
-      disabled={busy || !ready || (!current && ranked && !languages?.length)}
+      disabled={busy || !ready || (!current && ranked && judge.status !== "ready")}
       onClick={act}
     >
       {!current && <Swords size={17} aria-hidden="true" />}
@@ -183,12 +187,16 @@ export function Arena({ profile = false }: { profile?: boolean }) {
                 </div>
                 {!current && ranked && (
                   <p role="status" className="availability">
-                    {!languages
-                      ? "Checking judge availability…"
-                      : languages.length
-                        ? "Judging available · " +
-                          languages.map(displayLanguage).join(", ")
-                        : "Judge offline. Switch to Casual or try again shortly."}
+                    {judge.status === "checking" && "Checking judge availability…"}
+                    {judge.status === "ready" &&
+                      "Judging available · " + judge.languages.map(displayLanguage).join(", ")}
+                    {judge.status === "offline" && "Judge offline. Switch to Casual."}
+                    {judge.status === "unverified" && "Couldn’t check the judge. Try Casual."}
+                    {(judge.status === "offline" || judge.status === "unverified") && (
+                      <button className="judge-refresh" onClick={judge.refresh}>
+                        Recheck judge
+                      </button>
+                    )}
                   </p>
                 )}
               </div>

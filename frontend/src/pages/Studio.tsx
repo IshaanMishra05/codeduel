@@ -119,8 +119,10 @@ function Draft({
   useEffect(() => {
     editorLanguages.set(languageKey, language);
   }, [languageKey, language]);
-  const languages = useJudge(!duel || !!sessionId);
-  const supported = languages ?? [];
+  const casual = duel && !sessionId;
+  const judge = useJudge(!casual);
+  const supported = judge.languages.includes(language);
+  const checking = !casual && judge.status === "checking";
   const [focused, setFocused] = useState(false);
   const [problemWidth, setProblemWidth] = useState(32);
   useEffect(() => {
@@ -185,12 +187,14 @@ function Draft({
           </button>
           <select
             aria-label="Editor language"
+            aria-describedby="language-status"
             value={language}
             onChange={(e) => setLanguage(e.target.value)}
           >
             {Object.keys(templates).map((s) => (
               <option key={s} value={s}>
                 {displayLanguage(s)}
+                {checking ? " · checking" : !judge.languages.includes(s) && " · editor only"}
               </option>
             ))}
           </select>
@@ -212,25 +216,29 @@ function Draft({
                 ? "/arena/practice/" + problem.id
                 : undefined
           }
-          enabled={!!user && supported.includes(language)}
+          enabled={!!user && supported}
+          refreshJudge={judge.refresh}
         />
         <footer>
-          {!user ? (
+          <span id="language-status" role="status">
+            {casual && "Casual session · private drafts only."}
+            {checking && "Checking judge availability…"}
+            {judge.status === "unverified" && "Couldn’t check the judge. Editing is still available."}
+            {judge.status === "offline" && "Judge offline. You can still edit your code."}
+            {judge.status === "ready" && !supported &&
+              displayLanguage(language) + " is editor only. Switch to " +
+              judge.languages.map(displayLanguage).join(" or ") + " to submit."}
+            {supported && user && "Read from standard input and print your answer to standard output."}
+          </span>
+          {(judge.status === "offline" || judge.status === "unverified") && (
+            <button className="judge-refresh" onClick={judge.refresh}>
+              Recheck judge
+            </button>
+          )}
+          {!user && (
             <Link to="/login" state={{ problem: String(problem.id), language }}>
-              Sign in to submit a practice solution ↗
+              {supported ? "Sign in to submit a practice solution ↗" : " Sign in for practice ↗"}
             </Link>
-          ) : duel && !sessionId ? (
-            "Casual session · drafts stay private."
-          ) : !languages ? (
-            "Checking judge availability…"
-          ) : supported.includes(language) ? (
-            "Read from standard input and print your answer to standard output."
-          ) : supported.length ? (
-            "Editor only for this language. Switch to " +
-            supported.map(displayLanguage).join(" or ") +
-            " to submit."
-          ) : (
-            "Judge unavailable. You can still edit your code."
           )}
         </footer>
       </div>
@@ -244,12 +252,14 @@ function Buffer({
   language,
   submitPath,
   enabled,
+  refreshJudge,
 }: {
   storageKey: string;
   owner: string;
   guestKey?: string;
   submitPath?: string;
   enabled: boolean;
+  refreshJudge: () => void;
   language: string;
 }) {
   const [draft, setDraft] = useState(() => readDraft(storageKey));
@@ -305,6 +315,7 @@ function Buffer({
             source={value}
             language={language}
             enabled={enabled}
+            refreshJudge={refreshJudge}
           />
         )}
       </div>

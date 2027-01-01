@@ -41,7 +41,8 @@ The editor supports all three languages. The default worker advertises Python. O
 
 ## Operations and verification
 
-- A green API database probe does not establish judge availability. Check /api/arena/languages through the frontend and /ready on the private worker. An unavailable judge blocks new ranked matches. Casual pairing and drafts continue to work.
+- Check `/api/arena/languages` through the frontend and `/ready` on the private worker. When the API reports no supported languages, new ranked entries and new submissions return HTTP 503. If a ready worker lacks the requested language, a new submission returns HTTP 400. Neither rejection consumes an attempt. Stored results remain available by request ID.
+- The editor marks unavailable languages as **editor only** and keeps their drafts accessible. If the browser cannot verify availability, use **Recheck judge** in the editor or ranked lobby. Casual pairing works independently of the judge.
 - Only administrators can load or replace hidden cases through the admin dashboard. Problems with an empty suite remain available in the catalogue and are excluded from ranked matchmaking.
 - Flyway V4 adds ranked fields, attempt IDs and cases. V5 snapshots ranked cases and stores practice rate-limit windows. Existing sessions remain casual.
 - The worker limits concurrent execution and Spring caps admission. Infrastructure failures return JUDGE_ERROR. Failed attempts can be submitted again. Long-lived job queues, automatic retry after a server restart and abuse monitoring remain future improvements.

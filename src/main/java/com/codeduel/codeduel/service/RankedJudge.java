@@ -38,6 +38,7 @@ public class RankedJudge {
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
   private final Semaphore capacity = new Semaphore(2);
   private final URI worker;
+  private static final List<String> LANGUAGES = List.of("python", "java", "cpp");
   private static final Set<String> VERDICTS =
       Set.of(
           "ACCEPTED",
@@ -73,15 +74,23 @@ public class RankedJudge {
                   .GET()
                   .build(),
               HttpResponse.BodyHandlers.ofString());
-      return response.statusCode() == 200
-          ? json.readValue(response.body(), Languages.class).languages()
-          : List.of();
+      if (response.statusCode() != 200) return List.of();
+      var ready = json.readValue(response.body(), Languages.class);
+      if (ready == null || ready.languages() == null) return List.of();
+      return LANGUAGES.stream().filter(ready.languages()::contains).toList();
     } catch (java.io.IOException | tools.jackson.core.JacksonException e) {
       return List.of();
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       return List.of();
     }
+  }
+
+  // Check only new work. Replaying a stored result never needs a live worker.
+  private void requireLanguage(String language) {
+    var supported = languages();
+    if (supported.isEmpty()) throw failure(HttpStatus.SERVICE_UNAVAILABLE, "Judge unavailable");
+    if (!supported.contains(language)) throw failure(HttpStatus.BAD_REQUEST, "Unsupported language");
   }
 
   private Duel lockDuel(long id, long player) {
@@ -106,7 +115,7 @@ public class RankedJudge {
     if (source == null
         || source.isBlank()
         || source.getBytes(StandardCharsets.UTF_8).length > 32768
-        || !List.of("python", "java", "cpp").contains(language == null ? "" : language))
+        || language == null || !LANGUAGES.contains(language))
       throw failure(HttpStatus.BAD_REQUEST, "A submission of at most 32 KiB is required");
     try {
       var digest = MessageDigest.getInstance("SHA-256");
@@ -144,6 +153,7 @@ public class RankedJudge {
     long user = player(name);
     String previous = replay(false, key, user, id, hash);
     if (previous != null) return previous;
+    requireLanguage(language);
     if (!capacity.tryAcquire()) throw failure(HttpStatus.TOO_MANY_REQUESTS, "Judge busy");
     try {
       // Reserve the attempt before external execution. Never hold a database lock while code runs.
@@ -218,9 +228,7 @@ AND created_at < now()-interval '2 minutes'
     long user = player(name);
     String previous = replay(true, key, user, problem, hash);
     if (previous != null) return previous;
-    var supported = languages();
-    if (supported.isEmpty()) throw failure(HttpStatus.SERVICE_UNAVAILABLE, "Judge unavailable");
-    if (!supported.contains(language)) throw failure(HttpStatus.BAD_REQUEST, "Unsupported language");
+    requireLanguage(language);
     if (!capacity.tryAcquire()) throw failure(HttpStatus.TOO_MANY_REQUESTS, "Judge busy");
     try {
       var reservation = tx.execute(status -> reservePractice(problem, user, key, hash));

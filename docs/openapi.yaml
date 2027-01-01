@@ -200,6 +200,8 @@ paths:
     post:
       summary: Enter or resume a session
       responses:
+        '503':
+          description: New ranked entry requires at least one available judge language.
         '200':
           description: Success
           content:
@@ -272,7 +274,19 @@ paths:
       summary: Available worker languages
       responses:
         '200':
-          description: Languages advertised by private worker; empty when unavailable
+          description: Current worker languages supported by the API. An empty list disables new judged work.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [languages]
+                properties:
+                  languages:
+                    type: array
+                    uniqueItems: true
+                    items:
+                      type: string
+                      enum: [python, java, cpp]
   /arena/{id}/submit:
     parameters: &id003
     - in: path
@@ -314,8 +328,12 @@ paths:
                 properties:
                   verdict:
                     type: string
+        '400':
+          description: Invalid submission or language unavailable for a new attempt.
         '409':
           description: Session closed, no suite or request ID already bound to another submission.
+        '503':
+          description: Worker unavailable for a new submission.
         '429':
           description: Admission limit
   /arena/practice/{id}:
@@ -358,6 +376,8 @@ paths:
                 properties:
                   verdict:
                     type: string
+        '400':
+          description: Invalid submission or language unavailable for a new attempt.
         '409':
           description: No suite or request ID already bound to another submission.
         '429':

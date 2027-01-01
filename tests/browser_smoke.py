@@ -9,6 +9,68 @@ shots = Path("docs/screenshots")
 shots.mkdir(parents=True, exist_ok=True)
 
 
+def check_judge_availability(page):
+    page.bring_to_front()
+    response = page.request.get(base + "/api/arena/languages")
+    assert response.ok and "no-store" in response.headers["cache-control"]
+    available = response.json()["languages"]
+    assert "python" in available
+    languages = page.get_by_label("Editor language")
+    submit = page.get_by_role("button", name="Submit solution")
+    status = page.locator("#language-status")
+    expect(submit).to_be_enabled()
+    lines = page.locator(".view-lines").first
+    for key, label, marker in [("java", "Java", "Main"), ("cpp", "C++", "iostream"),
+                               ("python", "Python", "print(42)")]:
+        languages.select_option(key)
+        expect(lines).to_contain_text(marker)
+        option = languages.locator(f'option[value="{key}"]')
+        if key in available:
+            expect(option).to_have_text(label)
+            expect(submit).to_be_enabled()
+        else:
+            expect(option).to_have_text(label + " · editor only")
+            expect(status).to_contain_text("Switch to")
+            expect(submit).to_be_disabled()
+
+    # Interrupt only the capability lookup. Never supply fabricated languages.
+    pattern = "**/api/arena/languages"
+    page.route(pattern, lambda route: route.abort("internetdisconnected"))
+    page.evaluate("window.dispatchEvent(new Event('online'))")
+    expect(status).to_contain_text("Couldn’t check the judge")
+    expect(submit).to_be_disabled()
+    expect(languages.locator("option")).to_have_text(
+        ["Java · editor only", "Python · editor only", "C++ · editor only"])
+    expect(lines).to_contain_text("print(42)")
+    lines.click()
+    page.keyboard.press("Control+End")
+    page.keyboard.type("#offlineDraft")
+    expect(lines).to_contain_text("offlineDraft")
+    page.set_viewport_size({"width": 320, "height": 740})
+    assert page.locator(".studio .bar").evaluate("el => el.scrollWidth <= el.clientWidth")
+    page.unroute(pattern)
+    page.get_by_role("button", name="Recheck judge").click()
+    expect(submit).to_be_enabled()
+    expect(lines).to_contain_text("offlineDraft")
+    page.set_viewport_size({"width": 1440, "height": 960})
+
+    page.route(pattern, lambda route: route.abort("internetdisconnected"))
+    page.goto(base + "/duel")
+    find = page.get_by_role("button", name="Find opponent")
+    expect(page.locator(".availability")).to_contain_text("Couldn’t check the judge")
+    expect(find).to_be_disabled()
+    page.get_by_label("Match type").select_option("casual")
+    expect(find).to_be_enabled()
+    page.get_by_label("Match type").select_option("ranked")
+    expect(page.locator(".availability")).to_contain_text("Couldn’t check the judge")
+    expect(find).to_be_disabled()
+    page.unroute(pattern)
+    page.get_by_role("button", name="Recheck judge").click()
+    expect(find).to_be_enabled()
+    expect(page.locator(".availability")).to_contain_text("Python")
+    print("PASS: live language labels, interrupted judge checks, editing, casual fallback and recovery.")
+
+
 def expect_session_locked(page):
     # Monaco's two announcement regions can outlive the editor in this document.
     panel = page.locator(".page")
@@ -295,6 +357,7 @@ with sync_playwright() as pw:
     expect(a).to_have_url(practice_url)
     a.get_by_role("button",name="Load guest draft").click()
     expect(a.locator(".view-lines").first).to_contain_text("print(42)")
+    check_judge_availability(a)
     a.get_by_role("button",name="Sign out").click()
     expect(a).to_have_url(base+"/")
     print("PASS: difficulty filters, registration returns to practice and imports a guest draft on request.")

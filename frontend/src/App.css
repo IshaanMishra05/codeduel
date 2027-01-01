@@ -35,6 +35,17 @@ body {
   max-width: 1440px;
   margin: auto;
 }
+.judge-refresh {
+  margin-inline-start: 0.6em;
+  padding-block: 0.35em;
+  color: #c4adff;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.judge-refresh:hover {
+  color: var(--ink);
+}
 .top,
 .brand,
 .top nav,

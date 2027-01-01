@@ -17,12 +17,14 @@ export function SubmissionControls({
   source,
   language,
   enabled,
+  refreshJudge,
 }: {
   scope: string;
   path: string;
   source: string;
   language: string;
   enabled: boolean;
+  refreshJudge: () => void;
 }) {
   const player = useAuthStore((s) => s.user?.id);
   const [initial] = useState(() => ({ source, receipt: readReceipt(scope) }));
@@ -67,7 +69,7 @@ export function SubmissionControls({
   const retry = current?.phase === "retry" || pending;
   const message = current?.message ?? (busy ? "Judging previous draft…" : "");
   const disabled =
-    !player || restoring || busy || (!enabled && !retry) || !source.trim();
+    !player || restoring || busy || (!enabled && !pending) || !source.trim();
 
   async function submit() {
     if (disabled || active.current) return;
@@ -106,6 +108,7 @@ export function SubmissionControls({
       }
       const result = data.verdict.replaceAll("_", " ");
       saveReceipt(scope, null);
+      if (result === "JUDGE ERROR") refreshJudge();
       show("done", result === "JUDGE ERROR" ? "Judge failed. Submit again for a new run." : result);
     } catch (error) {
       const code = isAxiosError(error) ? error.response?.status : undefined;
@@ -121,13 +124,16 @@ export function SubmissionControls({
         show("done", "Could not prepare the submission. Use a secure browser connection.");
         return;
       }
+      if (code === 400 || code === 503) refreshJudge();
       const temporary = !code || code >= 500 || code === 408 || code === 429;
       if (temporary && readReceipt(scope)) {
         show(
           "retry",
-          code === 429
-            ? "Judge busy or limit reached. Wait a minute and retry."
-            : "No verdict received. Retry uses the same request ID.",
+          code === 503
+            ? "Judge unavailable. Retry when it reconnects."
+            : code === 429
+              ? "Judge busy or limit reached. Wait a minute and retry."
+              : "No verdict received. Retry uses the same request ID.",
         );
         return;
       }
