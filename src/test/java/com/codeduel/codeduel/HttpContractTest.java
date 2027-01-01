@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.net.http.*;
 import java.util.UUID;
@@ -18,11 +19,67 @@ class HttpContractTest {
     @Autowired JdbcClient db;
     @Autowired JwtService tokens;
     @Autowired BrowserSession sessions;
+    @Autowired ObjectMapper json;
 
     private HttpResponse<String> get(String path, String token) throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
         if (token != null) request.header("Authorization", "Bearer " + token);
         return HttpClient.newHttpClient().send(request.GET().build(),HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void leaderboardKeepsGlobalRanksAcrossPagesAndOrdersPeersById() throws Exception {
+        String prefix = "standings-" + UUID.randomUUID() + "-";
+        String path = "/api/users/leaderboard";
+        try {
+            // Insert tied players in reverse alphabetical order, with the leader between them.
+            String[] names = {"z", "leader", "a", "last", "unrated"};
+            Integer[] ratings = {1500, 1600, 1500, 1400, null};
+            long[] ids = new long[names.length];
+            for (int i = 0; i < names.length; i++) {
+                String name = prefix + names[i];
+                ids[i] = db.sql("""
+                        INSERT INTO users(username,email,password,role,elo_rating,wins,losses,total_matches)
+                        VALUES (?,?,'unused','PLAYER',?,0,0,0) RETURNING id
+                        """).param(name).param(name + "@example.test").param(ratings[i])
+                        .query(Long.class).single();
+            }
+
+            var first = get(path + "?size=2", null);
+            var second = get(path + "?page=2&size=2", null);
+            assertEquals(200, first.statusCode());
+            assertEquals(200, second.statusCode());
+            assertEquals("true", first.headers().firstValue("X-Has-Next-Page").orElseThrow());
+            assertEquals("false", second.headers().firstValue("X-Has-Next-Page").orElseThrow());
+            assertEquals(second.body(), get(path + "?page=2&size=2", null).body());
+
+            var expectedIds = new long[]{ids[1], ids[0], ids[2], ids[3]};
+            var ranks = new long[]{1, 2, 2, 4};
+            var pages = java.util.List.of(json.readTree(first.body()), json.readTree(second.body()));
+            for (int i = 0; i < expectedIds.length; i++) {
+                var page = pages.get(i / 2);
+                assertEquals(2, page.size());
+                var player = page.get(i % 2);
+                assertEquals(expectedIds[i], player.get("id").asLong());
+                assertEquals(ranks[i], player.get("rank").asLong());
+                assertFalse(player.has("email") || player.has("password"));
+            }
+            assertEquals("[]", get(path + "?page=3&size=2", null).body());
+            assertEquals(4, json.readTree(get(path, null).body()).size());
+        } finally {
+            db.sql("DELETE FROM users WHERE username LIKE ?").param(prefix + "%").update();
+        }
+    }
+
+    @Test
+    void leaderboardRejectsInvalidBoundsAndUsesLongOffsets() throws Exception {
+        String path = "/api/users/leaderboard?";
+        for (String query : new String[]{"page=0", "page=-1", "size=0", "size=51", "page=abc"})
+            assertEquals(400, get(path + query, null).statusCode(), query);
+        var empty = get(path + "page=2147483647&size=50", null);
+        assertEquals(200, empty.statusCode());
+        assertEquals("[]", empty.body());
+        assertEquals("false", empty.headers().firstValue("X-Has-Next-Page").orElseThrow());
     }
 
     @Test

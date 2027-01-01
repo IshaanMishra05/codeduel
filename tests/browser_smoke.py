@@ -10,6 +10,61 @@ shots = Path("docs/screenshots")
 shots.mkdir(parents=True, exist_ok=True)
 
 
+def check_leaderboard_pages(browser):
+    context = browser.new_context(viewport={"width": 320, "height": 740}, reduced_motion="reduce")
+    # Three players already registered in this smoke test. Extend the starting
+    # Elo tie across a five-row boundary without mocking any standings.
+    for _ in range(3):
+        name = "board_" + uuid4().hex
+        response = context.request.post(base + "/api/auth/register", data={
+            "username": name, "email": name + "@example.test", "password": "local-browser-test"
+        })
+        assert response.ok, response.status
+    board = context.request.get(base + "/api/users/leaderboard?size=50").json()
+    assert board == sorted(board, key=lambda p: (-p["eloRating"], p["id"]))
+    assert board[4]["eloRating"] == board[5]["eloRating"]
+
+    page = context.new_page()
+    page.goto(base + "/leaderboard")
+    pager = page.get_by_role("navigation", name="Leaderboard pages")
+    previous = pager.get_by_role("button", name="Previous page")
+    forward = pager.get_by_role("button", name="Next page")
+    rows = page.locator(".standings .row")
+
+    def check_rows(start):
+        players = board[start:start + 5]
+        expect(rows.locator("strong")).to_have_text([p["username"] for p in players])
+        ranks = [1 + sum(q["eloRating"] > p["eloRating"] for q in board) for p in players]
+        expect(rows.locator(".rank")).to_have_text([f"#{rank}" for rank in ranks])
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+    pager.get_by_role("combobox").select_option("5")
+    check_rows(0)
+    expect(previous).to_be_disabled()
+    expect(forward).to_be_enabled()
+    # Fail the next read only. A retry must stay on the requested page.
+    page.route("**/api/users/leaderboard*", lambda route: route.abort(), times=1)
+    forward.press("Enter")
+    expect(page.locator(".standings").get_by_role("alert")).to_contain_text("page 2")
+    expect(rows).to_have_count(0)
+    page.get_by_role("button", name="Retry leaderboard").click()
+    check_rows(5)
+    expect(forward).to_be_disabled()
+    page.reload()
+    check_rows(5)
+    rows.first.click()
+    expect(page.locator(".identity h1")).to_contain_text(board[5]["username"])
+    page.go_back()
+    check_rows(5)
+    previous.click()
+    check_rows(0)
+    page.goto(base + "/leaderboard?page=999&size=5")
+    page.get_by_role("button", name="Back to first page").click()
+    check_rows(0)
+    context.close()
+    print("PASS: mobile leaderboard, tied ranks, retry, reload, profile return and empty pages.")
+
+
 def check_queue_recovery(page):
     page.bring_to_front()
     page.set_viewport_size({"width": 320, "height": 740})
@@ -462,6 +517,7 @@ with sync_playwright() as pw:
     b.goto(base+"/leaderboard")
     expect(b.get_by_text(names[0],exact=True)).to_be_visible()
     b.screenshot(path=shots/"leaderboard.png",full_page=True)
+    check_leaderboard_pages(browser)
     b.goto(base+"/admin")
     expect(b).to_have_url(base+"/")
     prior_session = next(c["value"] for c in b.context.cookies() if c["name"] == "__session")

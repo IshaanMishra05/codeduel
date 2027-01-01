@@ -275,6 +275,60 @@ main .arena-sync[role="alert"] {
 .outcome button {
   white-space: nowrap;
 }
+.standings-controls,
+.standings-controls label,
+.standings-controls > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.standings-controls {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-block: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 14px;
+}
+.standings-controls span {
+  min-width: 7ch;
+  text-align: center;
+  color: var(--ink);
+  font: 13px var(--mono);
+}
+.standings-controls select,
+.standings-controls button {
+  height: 42px;
+  padding-inline: 8px;
+  border: 1px solid #454452;
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.standings-controls button {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  color: #c4adff;
+}
+.standings-controls button:disabled {
+  opacity: 0.42;
+}
+.standings-controls button:enabled:hover,
+.standings-controls select:hover {
+  border-color: var(--brand);
+}
+.standings .row {
+  scroll-margin-top: 74px;
+}
+.standings .row:hover {
+  background: #a78bfa0d;
+  color: #c4adff;
+}
 .standings .rank {
   color: #a69eb7;
   font-size: 14px;
@@ -284,7 +338,7 @@ main .arena-sync[role="alert"] {
   color: var(--lime);
 }
 .standings .table-label {
-  padding-right: 12px;
+  padding: 20px 12px 14px;
 }
 .standings .row span {
   font: 500 14px var(--mono);

@@ -5,6 +5,7 @@ import com.codeduel.codeduel.dto.response.UserResponse;
 import com.codeduel.codeduel.service.CodeExecutionService;
 import com.codeduel.codeduel.service.UserService;
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -29,8 +30,13 @@ public class UserController {
     }
 
     @GetMapping("/leaderboard")
-    public ResponseEntity<List<UserResponse>> getLeaderboard() {
-        return ResponseEntity.ok(userService.getLeaderboard());
+    public ResponseEntity<List<UserService.Standing>> getLeaderboard(
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        var standings = userService.getLeaderboard(page, size);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .header("X-Has-Next-Page", Boolean.toString(standings.hasNext()))
+                .body(standings.players());
     }
 
     @GetMapping("/{id}")

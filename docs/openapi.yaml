@@ -153,16 +153,38 @@ paths:
       - browser: []
   /users/leaderboard:
     get:
-      summary: Retrieve player standings
+      summary: Retrieve one page of player standings
+      description: |
+        Players with a recorded Elo are ordered by descending Elo, then ascending
+        player ID. Equal ratings share a global competition rank (1, 2, 2, 4),
+        even across pages. Each request reflects the current standings.
+      parameters:
+      - in: query
+        name: page
+        schema: {type: integer, minimum: 1, maximum: 2147483647, default: 1}
+      - in: query
+        name: size
+        schema: {type: integer, minimum: 1, maximum: 50, default: 10}
       responses:
         '200':
-          description: Success
+          description: A page of players, or an empty array past the last page
+          headers:
+            X-Has-Next-Page:
+              description: Whether another page exists at the requested size
+              schema: {type: boolean}
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/Player'
+                  allOf:
+                  - $ref: '#/components/schemas/Player'
+                  - type: object
+                    required: [rank]
+                    properties:
+                      rank: {type: integer, format: int64, minimum: 1}
+        '400':
+          description: Invalid page number or size
   /players/{id}:
     parameters:
     - in: path

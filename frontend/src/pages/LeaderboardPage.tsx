@@ -1,32 +1,52 @@
-import { Coil } from "../components/Coil";
-import { Link } from "react-router-dom";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { Avatar } from "../components/Avatar";
+import { Coil } from "../components/Coil";
 import client from "../services/api";
-import type { User } from "../types";
+
+type Standing = { id: number; username: string; eloRating: number; rank: number };
+type Result = {
+  page: number;
+  size: number;
+  players: Standing[] | null;
+  hasNext: boolean;
+};
+
+const sizes = [5, 10, 25, 50];
+
 export function LeaderboardPage() {
-  const [players, setPlayers] = useState<User[] | null>(null),
-    [err, setErr] = useState(false),
-    [retry, setRetry] = useState(0);
+  const [params, setParams] = useSearchParams();
+  const requested = Number(params.get("page"));
+  const page = Number.isInteger(requested) && requested > 0 && requested <= 2147483647
+    ? requested
+    : 1;
+  const size = sizes.find((n) => n === Number(params.get("size"))) ?? 10;
+  const [result, setResult] = useState<Result>();
+  const [retry, setRetry] = useState(0);
+  // Never show the last page's rows under a different page number.
+  const current = result?.page === page && result.size === size ? result : undefined;
+
+  function go(next: number, count = size) {
+    setParams({ page: String(next), size: String(count) });
+  }
+
   useEffect(() => {
-    let live = true;
-    setErr(false);
+    const controller = new AbortController();
+    const { signal } = controller;
     client
-      .get<User[]>("/users/leaderboard")
-      .then((r) => {
-        if (live) setPlayers(r.data);
+      .get<Standing[]>("/users/leaderboard", { params: { page, size }, signal })
+      .then(({ data, headers }) => {
+        if (!signal.aborted) {
+          setResult({ page, size, players: data, hasNext: headers["x-has-next-page"] === "true" });
+        }
       })
       .catch(() => {
-        if (live) setErr(true);
+        if (!signal.aborted) setResult({ page, size, players: null, hasNext: false });
       });
-    return () => {
-      live = false;
-    };
-  }, [retry]);
-  const rankByRating = new Map<number, number>();
-  players?.forEach((p, i) => {
-    if (!rankByRating.has(p.eloRating)) rankByRating.set(p.eloRating, i + 1);
-  });
+    return () => controller.abort();
+  }, [page, size, retry]);
+
   return (
     <main className="page standings">
       <header className="page-intro">
@@ -35,35 +55,63 @@ export function LeaderboardPage() {
           <h1>
             Leaderboard<span>.</span>
           </h1>
-          <p>Players ordered by their recorded Elo rating.</p>
+          <p>Players with the same Elo share a rank.</p>
         </div>
         <Coil />
       </header>
-      {players?.length ? (
-        <div className="table-label">
-          <span>Rank / Player</span>
-          <span>Rating</span>
+      <nav className="standings-controls" aria-label="Leaderboard pages">
+        <label>
+          Per page
+          <select value={size} onChange={(event) => go(1, Number(event.target.value))}>
+            {sizes.map((count) => <option key={count}>{count}</option>)}
+          </select>
+        </label>
+        <div>
+          <button aria-label="Previous page" disabled={page === 1} onClick={() => go(page - 1)}>
+            <ChevronLeft size={18} aria-hidden="true" />
+          </button>
+          <span role="status">Page {page}</span>
+          <button aria-label="Next page" disabled={!current?.hasNext} onClick={() => go(page + 1)}>
+            <ChevronRight size={18} aria-hidden="true" />
+          </button>
         </div>
-      ) : null}
-      {err ? (
-        <button className="secondary" onClick={() => setRetry((n) => n + 1)}>
-          Retry leaderboard
-        </button>
-      ) : players === null ? (
-        <p>Loading standings…</p>
-      ) : players.length === 0 ? (
-        <p>No players on the board yet.</p>
+      </nav>
+      {!current ? (
+        <p role="status">Loading standings…</p>
+      ) : !current.players ? (
+        <>
+          <p role="alert">Couldn’t load page {page}.</p>
+          <button className="secondary" onClick={() => {
+            setResult(undefined);
+            setRetry((n) => n + 1);
+          }}>
+            Retry leaderboard
+          </button>
+        </>
+      ) : current.players.length === 0 ? (
+        page === 1 ? (
+          <p>No players on the board yet.</p>
+        ) : (
+          <>
+            <p role="status">No players on this page.</p>
+            <button className="secondary" onClick={() => go(1)}>Back to first page</button>
+          </>
+        )
       ) : (
-        players.map((p) => (
-          <Link className="row" to={"/players/" + p.id} key={p.id}>
-            <small className="rank" data-rank={rankByRating.get(p.eloRating)}>
-              #{rankByRating.get(p.eloRating)}
-            </small>
-            <Avatar name={p.username} />
-            <strong>{p.username}</strong>
-            <span>{p.eloRating} Elo</span>
-          </Link>
-        ))
+        <>
+          <div className="table-label">
+            <span>Rank / Player</span>
+            <span>Rating</span>
+          </div>
+          {current.players.map((player) => (
+            <Link className="row" to={"/players/" + player.id} key={player.id}>
+              <small className="rank" data-rank={player.rank}>#{player.rank}</small>
+              <Avatar name={player.username} />
+              <strong>{player.username}</strong>
+              <span>{player.eloRating} Elo</span>
+            </Link>
+          ))}
+        </>
       )}
     </main>
   );

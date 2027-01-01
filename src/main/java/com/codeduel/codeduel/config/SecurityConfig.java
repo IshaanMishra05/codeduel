@@ -70,6 +70,7 @@ public class SecurityConfig {
         ));
 
         configuration.setAllowedHeaders(List.of("*"));
+        configuration.setExposedHeaders(List.of("X-Has-Next-Page"));
         configuration.setAllowCredentials(true);
 
         UrlBasedCorsConfigurationSource source =
