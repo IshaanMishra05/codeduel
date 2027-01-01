@@ -1,11 +1,14 @@
 package com.codeduel.codeduel.controller;
 
+import com.codeduel.codeduel.entity.User;
 import com.codeduel.codeduel.service.RankedJudge;
 import com.codeduel.codeduel.service.RankedCases;
 import java.security.Principal;
 import java.time.OffsetDateTime;
 import java.util.List;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -83,6 +86,30 @@ ORDER BY (phase <> 'CLOSED') DESC, COALESCE(ended_at,paired_at,queued_at) DESC,d
     db.sql(EXPIRE + " AND (SELECT id FROM users WHERE username=?) IN (host_id,guest_id)")
         .param(actor.getName()).update();
     return sessions(actor.getName());
+  }
+
+  public record ReplayVerdict(OffsetDateTime submittedAt, String language, String verdict) {}
+
+  @GetMapping("/{id}/verdicts")
+  public ResponseEntity<List<ReplayVerdict>> verdicts(
+      @PathVariable long id, @RequestAttribute("codeduel.player") User player) {
+    // Keep ownership in the join so a participant with no submissions gets an
+    // empty list. A missing, unpaired or inaccessible duel returns no rows.
+    var rows = db.sql("""
+        SELECT a.created_at AS submitted_at, a.language, a.verdict
+        FROM duel_sessions d
+        LEFT JOIN duel_attempts a ON a.session_id=d.id AND a.user_id=:player
+        WHERE d.id=:id AND :player IN (d.host_id,d.guest_id)
+          AND d.ranked AND d.phase='CLOSED' AND d.paired_at IS NOT NULL
+        ORDER BY a.created_at, a.request_id
+        """)
+        .param("player", player.getId())
+        .param("id", id)
+        .query(ReplayVerdict.class)
+        .list();
+    if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+        .body(rows.getFirst().submittedAt() == null ? List.of() : rows);
   }
 
   public Session enter(Principal actor) {

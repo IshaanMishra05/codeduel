@@ -28,6 +28,66 @@ class HttpContractTest {
     }
 
     @Test
+    void rankedReplayOnlyReturnsTheCallersVerdictsAfterClosure() throws Exception {
+        String prefix = "replay-" + UUID.randomUUID() + "-";
+        long duel = 0;
+        try {
+            long[] players = new long[3];
+            for (int i = 0; i < players.length; i++) {
+                String name = prefix + i;
+                players[i] = db.sql("INSERT INTO users(username,email,password,role) VALUES (?,?,'unused','PLAYER') RETURNING id")
+                        .param(name).param(name + "@example.test").query(Long.class).single();
+            }
+            String host = tokens.generateToken(players[0]);
+            String guest = tokens.generateToken(players[1]);
+            String outsider = tokens.generateToken(players[2]);
+            duel = db.sql("""
+                    INSERT INTO duel_sessions(host_id,guest_id,problem_id,phase,ranked,paired_at)
+                    SELECT ?,?,id,'ACTIVE',true,now() FROM problems ORDER BY id LIMIT 1 RETURNING id
+                    """).param(players[0]).param(players[1]).query(Long.class).single();
+            db.sql("INSERT INTO session_cases VALUES (?,1,'private input','private answer')").param(duel).update();
+            db.sql("""
+                    INSERT INTO duel_attempts(request_id,session_id,user_id,verdict,language,payload_hash,created_at)
+                    VALUES (?, ?, ?, 'ACCEPTED', 'python', 'private hash', now()),
+                           (?, ?, ?, 'WRONG_ANSWER', null, null, now()-interval '1 second'),
+                           (?, ?, ?, 'COMPILE_ERROR', 'cpp', 'other hash', now())
+                    """).param(UUID.randomUUID()).param(duel).param(players[0])
+                    .param(UUID.randomUUID()).param(duel).param(players[0])
+                    .param(UUID.randomUUID()).param(duel).param(players[1]).update();
+
+            String path = "/api/arena/" + duel + "/verdicts";
+            assertEquals(404, get(path, host).statusCode());
+            db.sql("UPDATE duel_sessions SET phase='CLOSED', ended_at=now() WHERE id=?").param(duel).update();
+            assertEquals(401, get(path, null).statusCode());
+            assertEquals(404, get(path, outsider).statusCode());
+            assertEquals(404, get("/api/arena/-1/verdicts", host).statusCode());
+
+            var response = get(path, host);
+            assertEquals(200, response.statusCode());
+            assertTrue(response.headers().firstValue("Cache-Control").orElseThrow().contains("no-store"));
+            var mine = json.readTree(response.body());
+            assertEquals(2, mine.size());
+            for (var row : mine) {
+                assertEquals(3, row.size());
+                assertTrue(row.has("submittedAt") && row.has("language") && row.has("verdict"));
+            }
+            assertTrue(mine.get(0).get("language").isNull());
+            assertEquals("WRONG_ANSWER", mine.get(0).get("verdict").asString());
+            assertEquals("ACCEPTED", mine.get(1).get("verdict").asString());
+            var theirs = json.readTree(get(path + "?userId=" + players[0], guest).body());
+            assertEquals(1, theirs.size());
+            assertEquals("COMPILE_ERROR", theirs.get(0).get("verdict").asString());
+            db.sql("UPDATE duel_sessions SET ranked=false WHERE id=?").param(duel).update();
+            assertEquals(404, get(path, host).statusCode());
+        } finally {
+            db.sql("DELETE FROM duel_attempts WHERE session_id=?").param(duel).update();
+            db.sql("DELETE FROM session_cases WHERE session_id=?").param(duel).update();
+            db.sql("DELETE FROM duel_sessions WHERE id=?").param(duel).update();
+            db.sql("DELETE FROM users WHERE username LIKE ?").param(prefix + "%").update();
+        }
+    }
+
+    @Test
     void leaderboardKeepsGlobalRanksAcrossPagesAndOrdersPeersById() throws Exception {
         String prefix = "standings-" + UUID.randomUUID() + "-";
         String path = "/api/users/leaderboard";

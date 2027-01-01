@@ -25,6 +25,42 @@ def set_code(page,source):
     page.keyboard.press("Control+v")
     page.wait_for_function("(s)=>Object.keys(localStorage).some(k=>k.startsWith('codeduel:draft:') && localStorage[k]===s)",arg=source,timeout=3000)
 
+def check_verdict_replay(winner, opponent, session_id, profiles):
+    url = BASE + "/api/arena/" + str(session_id) + "/verdicts"
+    owner, other = [path.split("/")[-1] for path in profiles]
+    # The same duel belongs to both accounts. A stale tab must not switch owners.
+    assert winner.request.get(url, headers={"X-CodeDuel-Player": other}).status == 412
+    replay = winner.locator(".history details").first
+    panel = replay.get_by_role("region", name="Your submissions")
+    winner.route(url, lambda route: route.abort(), times=1)
+    replay.locator("summary").click()
+    expect(panel.get_by_role("alert")).to_contain_text("Couldn’t load")
+    with winner.expect_response(url) as loaded:
+        panel.get_by_role("button", name="Retry verdicts").click()
+    assert loaded.value.request.headers["x-codeduel-player"] == owner
+    assert "no-store" in loaded.value.headers["cache-control"]
+    attempts = loaded.value.json()
+    assert all(set(row) == {"submittedAt", "language", "verdict"} for row in attempts)
+    # The dropped response and same-ID retry produced one wrong answer.
+    assert [row["verdict"] for row in attempts] == ["WRONG_ANSWER", "ACCEPTED"]
+    expect(panel.locator("strong")).to_have_text(["WRONG ANSWER", "ACCEPTED"])
+    expect(panel.locator("li span")).to_have_text(["Python", "Python"])
+    for i, row in enumerate(attempts):
+        expect(panel.locator("time").nth(i)).to_have_attribute("datetime", row["submittedAt"])
+    assert winner.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    replay.get_by_role("button", name="Matched ·", exact=False).click()
+    expect(replay.get_by_text("joined the workspace.", exact=False)).to_be_visible()
+    replay.locator("summary").click()
+    expect(replay.locator(".replay-verdicts")).to_have_count(0)
+
+    # The opponent submitted nothing. Check the response itself as well as the UI.
+    theirs = opponent.locator(".history details").first
+    with opponent.expect_response(url) as empty:
+        theirs.locator("summary").click()
+    assert empty.value.json() == []
+    expect(theirs.get_by_text("You made no submissions in this duel.")).to_be_visible()
+    print("PASS: private replay verdicts, retry deduplication, account guard and empty opponent history.")
+
 with sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"),args=["--no-sandbox"])
     a,b=[browser.new_context().new_page() for _ in range(2)]
@@ -120,6 +156,7 @@ with sync_playwright() as pw:
     a.screenshot(path=shots/"ranked-profile.png",full_page=True,animations="disabled")
     a.set_viewport_size({"width":360,"height":800})
     assert a.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    check_verdict_replay(a, b, waiting["id"], profiles)
     a.set_viewport_size({"width":1280,"height":720})
     a.goto(BASE+"/duel")
     ratings=[api(profile,t)["player"] for profile,t in zip(profiles,tokens)]

@@ -313,6 +313,46 @@ paths:
                     items:
                       type: string
                       enum: [python, java, cpp]
+  /arena/{id}/verdicts:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema: *id002
+    get:
+      summary: Read your own submissions in a completed ranked duel
+      description: |
+        Only participants can read their own records. Results are ordered by
+        submission time, then request ID for ties. The server never returns
+        request IDs, source, fingerprints, worker output or test data.
+      security:
+      - bearer: []
+      - browser: []
+      responses:
+        '200':
+          description: Private, non-cacheable results. Empty if the caller did not submit.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [submittedAt, language, verdict]
+                  properties:
+                    submittedAt: {type: string, format: date-time}
+                    language:
+                      type: [string, 'null']
+                      description: Null for attempts made before language tracking
+                    verdict:
+                      type: string
+                      description: Stored judge status. Refresh if PENDING.
+        '401':
+          description: Authentication required
+        '404':
+          description: No completed ranked duel available to this player
+        '412':
+          description: Browser session belongs to a different player
   /arena/{id}/submit:
     parameters: &id003
     - in: path

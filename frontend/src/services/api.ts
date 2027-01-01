@@ -25,7 +25,8 @@ export const problemsAPI = {
 client.interceptors.request.use(config => {
   const { user } = useAuthStore.getState()
   const path = config.url ?? ''
-  if (user && (path === '/arena' || path.startsWith('/admin/') ||
+  const privateArena = path === '/arena' || (path.startsWith('/arena/') && path !== '/arena/languages')
+  if (user && (privateArena || path.startsWith('/admin/') ||
       (config.method !== 'get' && !['/auth/login', '/auth/register'].includes(path)))) {
     config.headers.set('X-CodeDuel-Player', String(user.id))
   }

@@ -28,7 +28,7 @@ Use JDK 21, Maven Wrapper, PostgreSQL 16 and Node 24. Start the [private Python 
 | --- | --- |
 | Searchable practice problems and Java, Python and C++ drafts | PostgreSQL problem library, browser-local per-player, per-problem, per-language drafts |
 | Opponent reveal and reconnect | Authenticated membership in a PostgreSQL session |
-| Replay | Recorded queue, pairing and closure timestamps |
+| Replay | Queue, pairing and closure timestamps, plus your own submission times, recorded languages and verdicts in completed ranked duels |
 | Leaderboard and public profiles | Persisted player rating, wins, losses and match count |
 | Activity heatmap and paired-programmer achievement | Actual paired sessions over a rolling 84-day UTC window |
 | Ranked problem map and language usage | Graded attempts in completed ranked duels. Pre-tracking attempts have no language label. |
