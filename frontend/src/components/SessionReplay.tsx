@@ -1,7 +1,14 @@
 import { useState } from "react";
-import type { Session } from "../pages/Arena";
+import type { Session } from "../services/useArenaHistory";
+
+const endings = new Map([
+  ["QUEUE_EXPIRED", "Queue expired"],
+  ["CANCELLED", "Search cancelled"],
+  ["MATCH_EXPIRED", "Duel timed out"],
+]);
 
 export function SessionReplay({ session }: { session: Session }) {
+  const ending = endings.get(session.finishReason ?? "");
   const events = [
     {
       name: "Queued",
@@ -14,7 +21,7 @@ export function SessionReplay({ session }: { session: Session }) {
       detail: session.guest + " joined the workspace.",
     },
     {
-      name: "Closed",
+      name: ending ?? "Closed",
       at: session.endedAt,
       detail: session.winner
         ? session.winner +
@@ -25,7 +32,7 @@ export function SessionReplay({ session }: { session: Session }) {
           " (+" +
           session.ratingDelta +
           " Elo)."
-        : "The session ended without a rating change.",
+        : (ending ?? "The session ended") + " without a rating change.",
     },
   ].filter((event) => event.at);
   const [index, setIndex] = useState(0);
@@ -34,7 +41,7 @@ export function SessionReplay({ session }: { session: Session }) {
     <details>
       <summary>
         #{session.id} · {session.host} {session.guest && "× " + session.guest} ·{" "}
-        {session.phase.toLowerCase()}
+        {ending ?? session.phase.toLowerCase()}
       </summary>
       <div className="trace">
         <div className="steps">

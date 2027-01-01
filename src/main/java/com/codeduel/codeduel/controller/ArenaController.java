@@ -32,7 +32,9 @@ public class ArenaController {
       String phase,
       String host,
       String guest,
+      OffsetDateTime serverTime,
       OffsetDateTime queuedAt,
+      OffsetDateTime queueExpiresAt,
       OffsetDateTime pairedAt,
       OffsetDateTime endedAt,
       boolean ranked,
@@ -40,29 +42,35 @@ public class ArenaController {
       Integer ratingDelta,
       String finishReason) {}
 
+  // Use the database clock after any lock wait. A delayed poll records the deadline,
+  // not the time the player happened to reconnect.
+  private static final String QUEUE_DEADLINE = "queued_at + interval '5 minutes'";
+  private static final String EXPIRE = """
+      UPDATE duel_sessions SET phase='CLOSED',
+        ended_at=CASE WHEN phase='WAITING' THEN %1$s ELSE %2$s END,
+        finish_reason=CASE WHEN phase='WAITING' THEN 'QUEUE_EXPIRED' ELSE 'MATCH_EXPIRED' END
+      WHERE ((phase='WAITING' AND %1$s <= statement_timestamp())
+          OR (phase='ACTIVE' AND %2$s <= statement_timestamp()))
+      """.formatted(QUEUE_DEADLINE, "paired_at + interval '1 hour'");
+
   // One transaction-scoped matchmaking lock serializes membership changes across instances.
   private void lock() {
     db.sql("SELECT pg_advisory_xact_lock(72460811)").query((rs, n) -> true).single();
-    db.sql(
-            """
-            UPDATE duel_sessions SET phase='CLOSED', ended_at=now()
-            WHERE (phase='WAITING' AND queued_at < now()-interval '5 minutes')
-               OR (phase='ACTIVE' AND paired_at < now()-interval '1 hour')
-            """)
-        .update();
+    db.sql(EXPIRE).update();
   }
 
   private List<Session> sessions(String name) {
     return db.sql(
             """
 SELECT d.id, CASE WHEN paired_at IS NOT NULL THEN problem_id END AS problem_id,
-       phase,h.username AS host,g.username AS guest,queued_at,paired_at,ended_at,
+       phase,h.username AS host,g.username AS guest,statement_timestamp() AS server_time,
+       queued_at,CASE WHEN phase='WAITING' THEN %s END AS queue_expires_at,paired_at,ended_at,
        ranked,w.username AS winner,rating_delta,finish_reason
 FROM duel_sessions d JOIN users h ON d.host_id=h.id LEFT JOIN users g ON d.guest_id=g.id
 LEFT JOIN users w ON d.winner_id=w.id
 WHERE (SELECT id FROM users WHERE username=:name) IN (host_id,guest_id)
 ORDER BY (phase <> 'CLOSED') DESC, COALESCE(ended_at,paired_at,queued_at) DESC,d.id DESC LIMIT 10
-""")
+""".formatted(QUEUE_DEADLINE))
         .param("name", name)
         .query(Session.class)
         .list();
@@ -72,12 +80,8 @@ ORDER BY (phase <> 'CLOSED') DESC, COALESCE(ended_at,paired_at,queued_at) DESC,d
   @Transactional
   public List<Session> history(Principal actor) {
     // Polls only touch expired rows for this player. Never acquire the global queue lock here.
-    db.sql("""
-        UPDATE duel_sessions SET phase='CLOSED', ended_at=now()
-        WHERE (SELECT id FROM users WHERE username=?) IN (host_id,guest_id)
-          AND ((phase='WAITING' AND queued_at < now()-interval '5 minutes')
-            OR (phase='ACTIVE' AND paired_at < now()-interval '1 hour'))
-        """).param(actor.getName()).update();
+    db.sql(EXPIRE + " AND (SELECT id FROM users WHERE username=?) IN (host_id,guest_id)")
+        .param(actor.getName()).update();
     return sessions(actor.getName());
   }
 
@@ -104,9 +108,11 @@ ORDER BY (phase <> 'CLOSED') DESC, COALESCE(ended_at,paired_at,queued_at) DESC,d
     int joined =
         db.sql(
                 """
-UPDATE duel_sessions SET guest_id=?,phase='ACTIVE',paired_at=clock_timestamp() WHERE id=(
-    SELECT id FROM duel_sessions WHERE phase='WAITING' AND ranked=? ORDER BY queued_at,id LIMIT 1)
-""")
+UPDATE duel_sessions SET guest_id=?,phase='ACTIVE',paired_at=statement_timestamp()
+WHERE phase='WAITING' AND id=(
+    SELECT id FROM duel_sessions WHERE phase='WAITING' AND ranked=? AND %s > statement_timestamp()
+    ORDER BY queued_at,id LIMIT 1)
+""".formatted(QUEUE_DEADLINE))
             .param(user)
             .param(ranked)
             .update();
@@ -115,8 +121,8 @@ UPDATE duel_sessions SET guest_id=?,phase='ACTIVE',paired_at=clock_timestamp() W
       var session =
           db.sql(
                   """
-                  INSERT INTO duel_sessions(host_id,problem_id,phase,ranked)
-                  SELECT ?,id,'WAITING',? FROM problems p WHERE NOT ? OR EXISTS
+                  INSERT INTO duel_sessions(host_id,problem_id,phase,ranked,queued_at)
+                  SELECT ?,id,'WAITING',?,statement_timestamp() FROM problems p WHERE NOT ? OR EXISTS
                   (SELECT 1 FROM judge_cases c WHERE c.problem_id=p.id) ORDER BY random() LIMIT 1
                   RETURNING id,problem_id
                   """)
@@ -152,7 +158,8 @@ UPDATE duel_sessions SET guest_id=?,phase='ACTIVE',paired_at=clock_timestamp() W
     lock();
     // A stale cancellation must never become an implicit ranked forfeit.
     int changed = db.sql("""
-        UPDATE duel_sessions SET phase='CLOSED',ended_at=clock_timestamp()
+        UPDATE duel_sessions SET phase='CLOSED',ended_at=statement_timestamp(),
+          finish_reason=CASE WHEN phase='WAITING' THEN 'CANCELLED' END
         WHERE id=? AND (phase='WAITING' OR (phase='ACTIVE' AND NOT ranked))
           AND (SELECT id FROM users WHERE username=?) IN (host_id,guest_id)
         """).param(id).param(actor.getName()).update();

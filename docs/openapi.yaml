@@ -181,6 +181,10 @@ paths:
   /arena:
     get:
       summary: Read up to ten recent sessions for the caller
+      description: |
+        The server checks for expiry before returning history. Use queueExpiresAt
+        minus serverTime for the countdown. At zero or on reconnect, read again
+        to distinguish a match from an expired search. Do not auto-join or cancel.
       responses:
         '200':
           description: Success
@@ -506,7 +510,17 @@ components:
           type:
           - string
           - 'null'
-        queuedAt: *id001
+        serverTime:
+          type: string
+          format: date-time
+          description: Database time when the session snapshot was read
+        queuedAt:
+          type: string
+          format: date-time
+        queueExpiresAt:
+          type: [string, 'null']
+          format: date-time
+          description: Fixed search deadline while WAITING, otherwise null
         pairedAt:
           type:
           - string
@@ -515,6 +529,8 @@ components:
           type:
           - string
           - 'null'
+          format: date-time
+          description: For timeouts, the original deadline even if detected later
         ranked:
           type: boolean
         winner:
@@ -529,13 +545,16 @@ components:
           type:
           - string
           - 'null'
+          description: QUEUE_EXPIRED, CANCELLED, MATCH_EXPIRED, SOLVED, FORFEIT or null
       required:
       - id
       - problemId
       - phase
       - host
       - guest
+      - serverTime
       - queuedAt
+      - queueExpiresAt
       - pairedAt
       - endedAt
     Profile:

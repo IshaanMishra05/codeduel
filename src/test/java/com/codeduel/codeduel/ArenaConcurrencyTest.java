@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.annotation.Transactional;
 import java.security.Principal;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -21,6 +22,63 @@ class ArenaConcurrencyTest {
         db.sql("INSERT INTO users(username,email,password,role) VALUES (?,?,?,?)")
             .param(name).param(name+"@example.test").param("unusable-test-password").param("PLAYER").update();
         return () -> name;
+    }
+
+    @Test
+    @Transactional
+    void reconnectUsesTheOriginalDeadlineAndOnlyExpiresTheCallersQueue() {
+        Principal host = player(), outsider = player();
+        var waiting = arena.enter(host);
+        assertEquals(waiting.queuedAt().plusMinutes(5), waiting.queueExpiresAt());
+        assertFalse(waiting.serverTime().isBefore(waiting.queuedAt()));
+        assertTrue(waiting.serverTime().isBefore(waiting.queueExpiresAt()));
+        assertEquals(waiting.queueExpiresAt(), arena.enter(host).queueExpiresAt());
+
+        db.sql("UPDATE duel_sessions SET queued_at=statement_timestamp()-interval '6 minutes' WHERE id=?")
+            .param(waiting.id()).update();
+        assertTrue(arena.history(outsider).isEmpty());
+        assertEquals("WAITING", db.sql("SELECT phase FROM duel_sessions WHERE id=?")
+            .param(waiting.id()).query(String.class).single());
+
+        var expired = arena.history(host).getFirst();
+        assertEquals("CLOSED", expired.phase());
+        assertEquals("QUEUE_EXPIRED", expired.finishReason());
+        assertEquals(expired.queuedAt().plusMinutes(5), expired.endedAt());
+        assertTrue(expired.endedAt().isBefore(expired.serverTime()));
+        assertNull(expired.queueExpiresAt());
+        assertNull(expired.problemId());
+        arena.leave(expired.id(), host);
+        assertEquals("QUEUE_EXPIRED", arena.history(host).getFirst().finishReason());
+
+        var retry = arena.enter(host);
+        assertNotEquals(expired.id(), retry.id());
+        arena.leave(retry.id(), host);
+        assertEquals("CANCELLED", arena.history(host).getFirst().finishReason());
+    }
+
+    @Test
+    @Transactional
+    void matchmakingSkipsExpiredSearchesAndPairedSessionsHaveNoQueueDeadline() {
+        Principal host = player(), guest = player();
+        var old = arena.enter(host);
+        db.sql("UPDATE duel_sessions SET queued_at=statement_timestamp()-interval '5 minutes' WHERE id=?")
+            .param(old.id()).update();
+        var next = arena.enter(guest);
+        assertNotEquals(old.id(), next.id());
+        assertEquals("WAITING", next.phase());
+        assertEquals("QUEUE_EXPIRED", arena.history(host).getFirst().finishReason());
+        var paired = arena.enter(host);
+        assertEquals(next.id(), paired.id());
+        assertEquals("ACTIVE", paired.phase());
+        assertNull(paired.queueExpiresAt());
+
+        db.sql("UPDATE duel_sessions SET paired_at=statement_timestamp()-interval '61 minutes' WHERE id=?")
+            .param(paired.id()).update();
+        var ended = arena.history(guest).getFirst();
+        assertEquals("MATCH_EXPIRED", ended.finishReason());
+        assertEquals(ended.pairedAt().plusHours(1), ended.endedAt());
+        assertNull(ended.winner());
+        assertNull(ended.ratingDelta());
     }
 
     @Test

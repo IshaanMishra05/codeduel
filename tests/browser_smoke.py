@@ -1,5 +1,6 @@
 """Run against a disposable CodeDuel database and a locally served frontend."""
 import os
+from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 from playwright.sync_api import sync_playwright, expect
@@ -7,6 +8,60 @@ from playwright.sync_api import sync_playwright, expect
 base = os.environ.get("CODEDUEL_URL", "http://127.0.0.1:5173")
 shots = Path("docs/screenshots")
 shots.mkdir(parents=True, exist_ok=True)
+
+
+def check_queue_recovery(page):
+    page.bring_to_front()
+    page.set_viewport_size({"width": 320, "height": 740})
+    page.get_by_label("Match type").select_option("casual")
+    # Skew only the browser clock until reload. Keep all API responses real.
+    page.evaluate("() => { const now = Date.now; Date.now = () => now() + 86400000 }")
+    page.get_by_role("button", name="Find opponent").click()
+    timer = page.get_by_role("timer", name="Queue time remaining")
+    expect(timer).to_be_visible()
+    waiting = page.request.get(base + "/api/arena").json()[0]
+    assert waiting["phase"] == "WAITING" and waiting["problemId"] is None
+    deadline = datetime.fromisoformat(waiting["queueExpiresAt"])
+    assert deadline - datetime.fromisoformat(waiting["queuedAt"]) == timedelta(minutes=5)
+    assert datetime.fromisoformat(waiting["serverTime"]) < deadline
+    expect(page.locator(".queue-clock time")).to_have_attribute("datetime", waiting["queueExpiresAt"])
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert page.locator(".pairing").evaluate("el => el.getAnimations({subtree:true}).length === 0")
+    first = timer.inner_text()
+    expect(timer).not_to_have_text(first)
+    minutes, seconds = map(int, timer.inner_text().split(":"))
+    assert 0 < minutes * 60 + seconds < 300
+
+    page.reload()
+    expect(page.locator(".queue-clock time")).to_have_attribute("datetime", waiting["queueExpiresAt"])
+    page.route("**/api/arena", lambda route: route.abort("internetdisconnected"))
+    sync = page.locator(".arena-sync")
+    expect(sync).to_contain_text("Last synced at", timeout=15000)
+    synced = sync.locator("time").get_attribute("datetime")
+    assert datetime.fromisoformat(synced) >= datetime.fromisoformat(waiting["serverTime"])
+    expect(timer).to_have_count(0)
+    cancel = page.get_by_role("button", name="Cancel search")
+    expect(cancel).to_be_disabled()
+    page.unroute("**/api/arena")
+    page.get_by_role("button", name="Retry now").click()
+    expect(sync).to_contain_text("Reconnected")
+    expect(cancel).to_be_enabled()
+    expect(page.locator(".queue-clock time")).to_have_attribute("datetime", waiting["queueExpiresAt"])
+
+    # A lost DELETE response should trigger a read, never a second write.
+    writes = []
+    def drop_confirmation(route):
+        writes.append((route.request.method, route.fetch().status))
+        route.abort("connectionreset")
+
+    page.route(base + "/api/arena/" + str(waiting["id"]), drop_confirmation)
+    cancel.click()
+    expect(page.locator("summary").first).to_contain_text("Search cancelled")
+    assert writes == [("DELETE", 200)]
+    expect(page.get_by_label("Match type")).to_have_value("casual")
+    expect(page.locator(".expiry")).to_have_count(0)
+    page.set_viewport_size({"width": 1440, "height": 960})
+    print("PASS: server queue deadline, clock skew, reload, interrupted poll, retry and cancellation.")
 
 
 def check_judge_availability(page):
@@ -373,21 +428,24 @@ with sync_playwright() as pw:
     a.set_viewport_size({"width":320,"height":740})
     assert a.evaluate("document.documentElement.scrollWidth<=innerWidth")
     a.set_viewport_size({"width":1440,"height":960})
+    check_queue_recovery(a)
     a.get_by_label("Match type").select_option("casual")
-    a.get_by_role("button",name="Find opponent").click()
-    a.get_by_role("button",name="Cancel search").click()
     a.get_by_role("button",name="Find opponent").click()
     b.get_by_label("Match type").select_option("casual")
     b.get_by_role("button",name="Find opponent").click()
     for page,other in [(a,names[1]),(b,names[0])]:
         expect(page.get_by_role("heading",name=other)).to_be_visible(timeout=12000)
+        expect(page.get_by_role("timer", name="Queue time remaining")).to_have_count(0)
     a.reload()
     expect(a.get_by_role("heading",name=names[1])).to_be_visible()
     a.locator(".monaco-editor").wait_for()
     a.bring_to_front()
     a.route("**/api/arena",lambda route: route.abort("internetdisconnected"))
     expect(a.locator("main").get_by_role("alert")).to_contain_text("Reconnecting",timeout=15000)
+    expect(a.get_by_role("button",name="End session")).to_be_disabled()
+    expect(a.locator(".monaco-editor")).to_be_visible()
     a.unroute("**/api/arena")
+    a.evaluate("window.dispatchEvent(new Event('online'))")
     expect(a.locator("main").get_by_role("alert")).to_have_count(0,timeout=15000)
     a.screenshot(path=shots/"paired.png",full_page=True)
     a.get_by_role("button",name="End session").click()

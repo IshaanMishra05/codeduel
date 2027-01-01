@@ -23,6 +23,37 @@
   max-width: 43ch;
   line-height: 1.6;
 }
+.queue-clock {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 15px;
+}
+.queue-clock [role="timer"] {
+  color: #c4adff;
+  font: 600 clamp(30px, 4vw, 42px)/1.2 var(--mono);
+  letter-spacing: -0.05em;
+  padding-right: 16px;
+  border-right: 1px solid var(--line);
+}
+.queue-clock time {
+  display: block;
+  font: 12px/1.6 var(--mono);
+  color: var(--muted);
+}
+.lobby .expiry,
+main .arena-sync {
+  margin-top: 16px;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--ice);
+}
+main .arena-sync[role="alert"] {
+  color: var(--coral);
+}
+.arena-sync time {
+  white-space: nowrap;
+}
 .lobby-actions {
   display: flex;
   align-items: stretch;
