@@ -65,6 +65,92 @@ def check_leaderboard_pages(browser):
     print("PASS: mobile leaderboard, tied ranks, retry, reload, profile return and empty pages.")
 
 
+def check_touch_editor(browser, practice_url, name):
+    context = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True,
+                                  has_touch=True, device_scale_factor=2, reduced_motion="reduce")
+    login = context.request.post(base + "/api/auth/login", headers={"X-CodeDuel-Client": "1"},
+                                 data={"username": name, "password": "local-browser-test"})
+    assert login.ok, login.status
+    page = context.new_page()
+    page.goto(practice_url)
+    field = page.get_by_label("Solution editor", exact=True)
+    submit = page.get_by_role("button", name="Submit solution")
+    shortcuts = page.get_by_role("group", name="Code shortcuts")
+    expect(shortcuts).to_be_visible()
+    expect(submit).to_be_enabled()
+    expect(page.locator(".monaco-editor")).to_have_count(0)
+    page.evaluate("document.fonts.ready")
+    field.fill("if True:")
+
+    # Headless Chromium has no OS keyboard. Change only the visual viewport,
+    # keeping the layout viewport and the real practice API intact.
+    def keyboard(height, top, event):
+        page.evaluate("""([height, top, event]) => {
+            Object.defineProperties(visualViewport, {
+                height: {configurable: true, value: height},
+                offsetTop: {configurable: true, value: top}
+            })
+            visualViewport.dispatchEvent(new Event(event))
+        }""", [height, top, event])
+        page.wait_for_function("""() => {
+            const {height, offsetTop} = visualViewport
+            const source = document.querySelector('.source').getBoundingClientRect()
+            const input = document.querySelector('.code-input').getBoundingClientRect()
+            const submit = document.querySelector('.judge-controls button').getBoundingClientRect()
+            return source.top >= offsetTop && source.bottom <= offsetTop + height + 1 &&
+                input.height >= 96 && submit.bottom <= source.bottom
+        }""")
+
+    keyboard(410, 0, "resize")
+    page.get_by_role("button", name="Focus editor").tap()
+    exit_focus = page.get_by_role("button", name="Exit focus")
+    expect(exit_focus).to_be_visible()
+    expect(field).to_be_focused()
+    keyboard(360, 0, "resize")
+    keyboard(360, 28, "scroll")
+    field.press("End")
+    field.press("Enter")
+    shortcuts.get_by_role("button", name="Indent").tap()
+    page.keyboard.type("print")
+    shortcuts.get_by_role("button", name="()", exact=True).tap()
+    page.keyboard.type("42")
+    draft = "if True:\n    print(42)"
+    expect(field).to_have_value(draft)
+    expect(page.locator(".saved")).to_contain_text("Saved on this device")
+    with page.expect_response("**/api/arena/practice/*", timeout=50000) as submission:
+        submit.tap()
+    assert submission.value.request.post_data_json["source"] == draft
+    assert submission.value.json()["verdict"] == "WRONG_ANSWER"
+    expect(page.locator(".judge-controls output")).to_have_text("WRONG ANSWER")
+
+    language = page.get_by_label("Editor language")
+    language.select_option("java")
+    expect(shortcuts.get_by_role("button", name=";", exact=True)).to_be_visible()
+    language.select_option("python")
+    expect(field).to_have_value(draft)
+    page.evaluate("""() => {
+        delete visualViewport.height
+        delete visualViewport.offsetTop
+        visualViewport.dispatchEvent(new Event('resize'))
+    }""")
+    page.set_viewport_size({"width": 740, "height": 240})
+    page.wait_for_function("""() => Math.abs(
+        document.querySelector('.focus-studio').clientHeight - visualViewport.height
+    ) <= 1""")
+    submit.scroll_into_view_if_needed()
+    expect(submit).to_be_in_viewport()
+    expect(exit_focus).to_be_in_viewport()
+    exit_focus.tap()
+    expect(page.get_by_role("button", name="Focus editor")).to_be_visible()
+    expect(field).to_have_value(draft)
+    page.set_viewport_size({"width": 320, "height": 740})
+    page.reload()
+    expect(field).to_have_value(draft)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    context.close()
+    print("PASS: touch editing, keyboard resize and pan, real submission, rotation and draft recovery.")
+
+
 def check_queue_recovery(page):
     page.bring_to_front()
     page.set_viewport_size({"width": 320, "height": 740})
@@ -532,6 +618,7 @@ with sync_playwright() as pw:
     expect(b.get_by_role("button",name="Find opponent")).to_be_enabled()
     assert not errors, errors
     print("PASS: landing, mobile, command search, problem search, editor persistence, registration, queue cancellation, pairing, reconnect, close, history, leaderboard, admin route")
+    check_touch_editor(browser, practice_url, names[0])
     for blocked in (False, True):
         check_draft_owners(browser, practice_url, names, blocked)
     check_session_expiry(browser, practice_url, names)

@@ -1,6 +1,8 @@
 # CodeDuel
 
-Two developers, one problem and two private editors. CodeDuel currently supports **ranked duels, casual pairing and judged solo practice**. The animated wordmark pairs custom SVG letters with a ribbed portal rendered offline. The coding workspace loads Monaco only when a player opens a problem.
+Two developers, one problem and two private editors. CodeDuel currently supports **ranked duels, casual pairing and judged solo practice**. The animated wordmark pairs custom SVG letters with a ribbed portal rendered offline.
+
+On desktop, the workspace loads Monaco when you open a problem. Touch devices use a native text editor with shortcuts for indentation, brackets and punctuation. Focus mode follows the visible screen as the on-screen keyboard opens and closes.
 
 ![CodeDuel landing page](docs/screenshots/landing.png)
 

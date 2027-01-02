@@ -38,7 +38,7 @@ export default function CodeEditor({
 }) {
   return (
     <Editor
-      height="var(--editor-height, 52vh)"
+      height="100%"
       theme="codeduel"
       language={language}
       value={value}

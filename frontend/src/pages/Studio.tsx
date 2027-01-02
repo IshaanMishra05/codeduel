@@ -4,6 +4,8 @@ import { Link, useLocation, useParams } from "react-router-dom";
 import { ArrowLeft, Maximize2, Minimize2, FileCode2 } from "lucide-react";
 import { isAxiosError } from "axios";
 import { SessionStatus } from "../components/ProtectedRoute";
+import { TouchEditor } from "../components/TouchEditor";
+import { useStudioViewport } from "../services/useStudioViewport";
 import { readDraft, saveDraft } from "../services/drafts";
 import { Catalog } from "./Catalog";
 import "./Studio.css";
@@ -124,6 +126,9 @@ function Draft({
   const supported = judge.languages.includes(language);
   const checking = !casual && judge.status === "checking";
   const [focused, setFocused] = useState(false);
+  // Never swap editors mid-draft on rotation or a keyboard resize.
+  const [touch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
+  const studio = useStudioViewport(focused, touch);
   const [problemWidth, setProblemWidth] = useState(32);
   useEffect(() => {
     if (!focused) return;
@@ -135,7 +140,8 @@ function Draft({
   }, [focused]);
   return (
     <section
-      className={"studio" + (focused ? " focus-studio" : "")}
+      ref={studio}
+      className={"studio" + (focused ? " focus-studio" : "") + (touch ? " touch-studio" : "")}
       style={{ "--problem-width": problemWidth + "%" } as React.CSSProperties}
     >
       <aside>
@@ -177,7 +183,14 @@ function Draft({
                 ? "main.cpp"
                 : "main.py"}
           </strong>
-          <button aria-pressed={focused} onClick={() => setFocused((v) => !v)}>
+          <button
+            aria-pressed={focused}
+            onClick={() => {
+              if (!focused && touch)
+                studio.current?.querySelector("textarea")?.focus({ preventScroll: true });
+              setFocused((v) => !v);
+            }}
+          >
             {focused ? (
               <Minimize2 aria-hidden="true" size={15} />
             ) : (
@@ -201,6 +214,7 @@ function Draft({
         </div>
         <Buffer
           key={prefix + language}
+          touch={touch}
           storageKey={prefix + language}
           owner={user ? "@" + user.username : "Guest"}
           guestKey={
@@ -246,6 +260,7 @@ function Draft({
   );
 }
 function Buffer({
+  touch,
   storageKey,
   owner,
   guestKey,
@@ -254,6 +269,7 @@ function Buffer({
   enabled,
   refreshJudge,
 }: {
+  touch: boolean;
   storageKey: string;
   owner: string;
   guestKey?: string;
@@ -293,17 +309,24 @@ function Buffer({
           <button onClick={() => setGuest(null)}>Dismiss</button>
         </div>
       )}
-      <Suspense
-        fallback={
-          <textarea
-            aria-label="Solution editor"
-            value={value}
-            onChange={(e) => write(e.target.value)}
-          />
-        }
-      >
-        <Editor value={value} language={language} onChange={write} />
-      </Suspense>
+      <div className="code-area">
+        {touch ? (
+          <TouchEditor value={value} language={language} onChange={write} />
+        ) : (
+          <Suspense
+            fallback={
+              <textarea
+                className="code-input"
+                aria-label="Solution editor"
+                value={value}
+                onChange={(e) => write(e.target.value)}
+              />
+            }
+          >
+            <Editor value={value} language={language} onChange={write} />
+          </Suspense>
+        )}
+      </div>
       <div className="editor-status">
         <small className="saved" role="status">
           {owner} · {draft.status}
