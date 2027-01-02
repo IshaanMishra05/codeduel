@@ -72,9 +72,25 @@ Java and C++ execution require a configured Judge0 service. See [ranked setup an
 
 ### Migrations and recovery
 
-Flyway V1 defines the supported legacy schema, V2 adds sessions, V3 installs five original practice problems, V4 adds ranked results and V5 freezes test suites per session. V6 and V7 add generated cases, authentication limits and revocable browser sessions. V8 indexes lobby membership. V9 records the language of new ranked attempts. Hibernate validates the schema at startup. Flyway baselines an existing non-empty database at version zero. Rehearse adoption on a restored copy first. Custom constraints or divergent production schemas need separate review.
+Flyway V1 defines the supported legacy schema, V2 adds sessions, V3 installs five original practice problems, V4 adds ranked results and V5 freezes test suites per session. V6 and V7 add generated cases, authentication limits and revocable browser sessions. V8 indexes lobby membership. V9 records the language of new ranked attempts. V10 adds submission retries. V11 and V12 index leaderboard and replay queries. Hibernate validates the schema at startup. Flyway baselines a non-empty database without migration history at version zero. Rehearse adoption on a restored copy first. Custom constraints or divergent production schemas need separate review.
 
 Back up with `pg_dump -Fc -f codeduel.dump "$DATABASE_URL"`. Restore to a separate empty database with `pg_restore --exit-on-error --no-owner -d "$RESTORE_URL" codeduel.dump`. Verify readiness, login, problem count and representative player records before switching traffic. Keep the database volume and backups when replacing application containers.
+
+#### Rehearse recovery locally
+
+Verify CodeDuel runs `PostgresRecoveryTest` automatically. To run just this test, use JDK 21 and a local Docker engine with the `postgres:16` image available on `/var/run/docker.sock`.
+
+```sh
+CODEDUEL_TEST_RECOVERY=1 ./mvnw -Dtest=PostgresRecoveryTest test
+```
+
+The test starts a disposable PostgreSQL 16 cluster on a random loopback port. It ignores application database credentials and keeps all data and dumps in memory inside the container. It restores three custom-format backups into separate empty databases.
+
+1. Adopt a populated legacy schema at baseline zero and migrate it to V9.
+2. Restore a V9 ranked duel and upgrade the copy through the latest migration.
+3. Restore the upgraded database and verify that Flyway validates its history and applies zero further migrations.
+
+The test compares player ratings and duel records, checks the authored judge case, verdict and indexes, then inserts a new session to check sequence recovery. It removes the container after the test, including on assertion failure. A passing rehearsal covers the test fixtures only. Validate actual backup retention and recovery separately before release.
 
 ### API and tests
 
