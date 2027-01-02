@@ -90,3 +90,11 @@ Browser sessions use a revocable HttpOnly cookie. API bearer tokens now identify
 Use a dedicated disposable PostgreSQL database for tests. Start the backend and frontend preview, then from the repository root run `python -m pip install playwright`, `python -m playwright install chromium` then `python tests/ranked_browser.py` and `python tests/browser_smoke.py` with the worker running. Set CHROMIUM_PATH only when using an installed Chromium executable. The smoke test registers disposable players and writes real screenshots under docs/screenshots. GitHub Actions is configured to run both builds and the browser scenario.
 
 Firebase deployment instructions are in [docs/FIREBASE.md](docs/FIREBASE.md).
+
+### Keyboard and screen reader checks
+
+The browser tests inspect Chromium’s accessibility tree and exercise keyboard navigation. To check spoken feedback with a screen reader, use a profile with a completed ranked duel and at least one graded submission.
+
+1. Tab to the activity grid. Check that Up and Down announce adjacent dates and session counts, and Left and Right move one week. Ctrl+Home and Ctrl+End reach the first and last days.
+2. Tab to a ranked problem. Check its title, accepted count and attempts. Press Ctrl+K or Cmd+K, move through commands with the arrow keys, then type a search with no matches. Check that the empty result is announced and Escape returns focus to the problem.
+3. Open a recent session with Enter. Use the replay slider and check that the announced milestone agrees with the selected event.

@@ -318,7 +318,7 @@ details {
 .palette::backdrop {
   background: #09080bc9;
 }
-.palette > div,
+.palette-search,
 .palette a {
   display: flex;
   align-items: center;
@@ -329,9 +329,18 @@ details {
   flex: 1;
   min-width: 0;
 }
-.palette a[data-current="true"] {
+.palette [role="listbox"] {
+  max-height: 52dvh;
+  overflow-y: auto;
+}
+.palette a[aria-selected="true"] {
   background: #a78bfa17;
   color: #cebaff;
+  box-shadow: inset 3px 0 var(--brand);
+}
+.palette [role="status"]:not(:empty) {
+  padding: 12px;
+  color: var(--muted);
 }
 .palette a {
   justify-content: space-between;

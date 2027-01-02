@@ -121,6 +121,7 @@ export function SessionReplay({ session }: { session: Session }) {
         <input
           type="range"
           aria-label="Replay milestone"
+          aria-valuetext={selected.name}
           min="0"
           max={events.length - 1}
           value={index}

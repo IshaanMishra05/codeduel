@@ -6,6 +6,7 @@ import json
 import urllib.request
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
+from accessibility import check_profile
 
 BASE=os.environ.get("CODEDUEL_URL","http://127.0.0.1:5173")
 shots=Path("docs/screenshots")
@@ -156,6 +157,7 @@ with sync_playwright() as pw:
     a.screenshot(path=shots/"ranked-profile.png",full_page=True,animations="disabled")
     a.set_viewport_size({"width":360,"height":800})
     assert a.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    check_profile(a, stats)
     check_verdict_replay(a, b, waiting["id"], profiles)
     a.set_viewport_size({"width":1280,"height":720})
     a.goto(BASE+"/duel")

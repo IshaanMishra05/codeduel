@@ -11,15 +11,17 @@ const names: Record<string, string> = {
 
 export function Performance({ challenges, languages }: PerformanceData) {
   const [id, setId] = useState<number>();
-  const selected = challenges.find((c) => c.id === id) ?? challenges[0];
   const total = languages.reduce((sum, l) => sum + l.attempts, 0);
   const nodes = challenges.map((point, i) => {
     const a = (2 * Math.PI * i) / challenges.length - 0.55;
     const radius = challenges.length === 1 ? 0 : i % 2 ? 0.86 : 1;
     const x = 50 + Math.cos(a) * radius * 38;
     const y = 50 + Math.sin(a) * radius * 34;
-    return { ...point, x, y };
+    const summary = point.solves + " accepted / " + point.attempts +
+      (point.attempts === 1 ? " attempt" : " attempts");
+    return { ...point, x, y, summary };
   });
+  const selected = nodes.find((c) => c.id === id) ?? nodes[0];
   return (
     <section className="performance">
       <div>
@@ -48,6 +50,7 @@ export function Performance({ challenges, languages }: PerformanceData) {
                 <button
                   key={p.id}
                   aria-label={p.title}
+                  aria-describedby={"attempts-" + p.id}
                   title={p.title}
                   aria-pressed={p.id === selected.id}
                   style={{
@@ -57,6 +60,7 @@ export function Performance({ challenges, languages }: PerformanceData) {
                   }}
                   onClick={() => setId(p.id)}
                 >
+                  <span hidden id={"attempts-" + p.id}>{p.summary}</span>
                   <i
                     style={{
                       width: 12 + Math.min(17, Math.log2(p.attempts) * 5),
@@ -65,12 +69,9 @@ export function Performance({ challenges, languages }: PerformanceData) {
                 </button>
               ))}
             </div>
-            <div aria-live="polite">
+            <div role="status" aria-atomic="true">
               <strong>{selected.title}</strong>
-              <p>
-                {selected.solves} accepted / {selected.attempts}{" "}
-                {selected.attempts === 1 ? "attempt" : "attempts"}
-              </p>
+              <p>{selected.summary}</p>
             </div>
             <p>
               Select a point to see its problem. Size shows the number of
@@ -97,6 +98,7 @@ export function Performance({ challenges, languages }: PerformanceData) {
               max={total}
               value={l.attempts}
               aria-label={(names[l.name] ?? l.name) + " share"}
+              aria-valuetext={l.attempts + " of " + total + (total === 1 ? " submission" : " submissions")}
             />
           </div>
         ))}

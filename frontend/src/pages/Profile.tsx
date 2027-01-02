@@ -15,6 +15,75 @@ interface Data extends PerformanceData {
   };
   activity: { day: string; sessions: number }[];
 }
+
+const dayFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
+const lastDay = 12 * 7 - 1;
+
+function Activity({ activity, today }: Pick<Data, "activity"> & { today: string }) {
+  const [index, setIndex] = useState(lastDay);
+  const counts = new Map(activity.map((d) => [d.day, d.sessions]));
+  const start = Date.parse(today) - lastDay * 86400000;
+  const days = Array.from({ length: lastDay + 1 }, (_, i) => {
+    const date = new Date(start + i * 86400000);
+    const day = date.toISOString().slice(0, 10);
+    const count = counts.get(day) ?? 0;
+    const label = dayFormat.format(date) + " · " + count + (count === 1 ? " session" : " sessions");
+    return { day, count, label, index: i };
+  });
+
+  // Weeks run across the grid, with consecutive days down each column.
+  function move(event: React.KeyboardEvent) {
+    if (event.altKey || event.metaKey) return;
+    const row = index % 7;
+    const targets: Record<string, number> = {
+      ArrowLeft: index - 7,
+      ArrowRight: index + 7,
+      ArrowUp: row === 0 ? index : index - 1,
+      ArrowDown: row === 6 ? index : index + 1,
+      Home: event.ctrlKey ? 0 : row,
+      End: event.ctrlKey ? lastDay : lastDay - 6 + row,
+    };
+    const next = targets[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    if (next >= 0 && next < days.length) setIndex(next);
+  }
+
+  return (
+    <div>
+      <div
+        className="heat"
+        role="grid"
+        tabIndex={0}
+        aria-label="Daily sessions (UTC)"
+        aria-describedby="activity-help"
+        aria-activedescendant={"day-" + days[index].day}
+        onKeyDown={move}
+      >
+        {Array.from({ length: 7 }, (_, row) => (
+          <div role="row" key={row}>
+            {days.filter((d) => d.index % 7 === row).map(({ day, index: i, label, count }) => (
+              <span
+                key={day}
+                id={"day-" + day}
+                role="gridcell"
+                aria-label={label}
+                aria-selected={index === i}
+                title={label}
+                onClick={() => setIndex(i)}
+                style={{ background: count > 2 ? "var(--lime)" : count ? "#8b75be" : "#34313b" }}
+              />
+            ))}
+          </div>
+        ))}
+      </div>
+      <p className="activity-day">
+        <time dateTime={days[index].day}>{days[index].label}</time>
+      </p>
+    </div>
+  );
+}
+
 export function Profile({ id }: { id?: string }) {
   const params = useParams();
   const playerId = id ?? params.id;
@@ -25,6 +94,7 @@ export function Profile({ id }: { id?: string }) {
     let live = true;
     setError(false);
     setData(null);
+    setShare("");
     client
       .get<Data>("/players/" + playerId)
       .then((r) => {
@@ -40,7 +110,7 @@ export function Profile({ id }: { id?: string }) {
   if (!data)
     return (
       <section className="page">
-        <p>
+        <p role={error ? "alert" : "status"}>
           {error ? "Player profile unavailable." : "Loading player profile…"}
         </p>
       </section>
@@ -48,20 +118,15 @@ export function Profile({ id }: { id?: string }) {
   const p = data.player,
     total = data.activity.reduce((n, d) => n + d.sessions, 0);
   const today = new Date().toISOString().slice(0, 10);
-  const days = Array.from({ length: 84 }, (_, i) =>
-    new Date(Date.parse(today) + (i - 83) * 86400000)
-      .toISOString()
-      .slice(0, 10),
-  );
   return (
-    <section className="page dna">
+    <section className="page dna" aria-labelledby="player-name">
       <small>DEVELOPER DNA / PLAYER PROFILE</small>
       <div className="identity">
         <div className="reveal">
           <Avatar name={p.username} />
-          <h1>
+          <h1 id="player-name">
             {p.username}
-            <span>.</span>
+            <span aria-hidden="true">.</span>
           </h1>
         </div>
         <button
@@ -76,10 +141,10 @@ export function Profile({ id }: { id?: string }) {
             }
           }}
         >
-          Share profile ↗
+          Share profile <span aria-hidden="true">↗</span>
         </button>
       </div>
-      {share && <p role="status">{share}</p>}
+      <div role="status">{share}</div>
       <div className="stats">
         {[
           [p.eloRating, "Elo rating"],
@@ -100,21 +165,9 @@ export function Profile({ id }: { id?: string }) {
             {total} paired {total === 1 ? "session" : "sessions"} in the last 12
             weeks · UTC
           </p>
+          <p id="activity-help">Use Up and Down to move by day, Left and Right to move by week.</p>
         </div>
-        <div className="heat">
-          {days.map((day) => {
-            const n = data.activity.find((d) => d.day === day)?.sessions ?? 0;
-            return (
-              <span
-                key={day}
-                title={day + " · " + n + " sessions"}
-                style={{
-                  background: n > 2 ? "#c4f56a" : n ? "#8b75be" : "#34313b",
-                }}
-              />
-            );
-          })}
-        </div>
+        <Activity activity={data.activity} today={today} />
       </div>
       <Performance
         challenges={data.challenges ?? []}
