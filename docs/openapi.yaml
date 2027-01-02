@@ -109,6 +109,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '400':
+          description: Invalid fields, or an unreadable body with no field details
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, fields]
+                properties:
+                  code: {const: INVALID_PROBLEM}
+                  fields:
+                    type: object
+                    propertyNames: {enum: [title, description, difficulty, language]}
+                    additionalProperties: {type: string}
         '401':
           description: Authentication required
         '403':
@@ -148,6 +161,26 @@ paths:
           description: Authentication required
         '403':
           description: Access denied
+        '404':
+          description: The problem no longer exists
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message]
+                properties:
+                  code: {const: PROBLEM_NOT_FOUND}
+                  message: {type: string}
+        '409':
+          description: A duel session, match or legacy test case still references the problem
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message]
+                properties:
+                  code: {const: PROBLEM_IN_USE}
+                  message: {type: string}
       security:
       - bearer: []
       - browser: []
@@ -526,11 +559,16 @@ components:
       - user
     ProblemWrite:
       type: object
+      description: |
+        Leading and trailing whitespace is removed before validation. The title
+        and description must contain text and cannot include null characters.
+        Difficulty and language are normalized to uppercase. The language label
+        does not enable a judge runtime.
       properties:
-        title: *id001
-        description: *id001
-        difficulty: *id001
-        language: *id001
+        title: {type: string, minLength: 1, maxLength: 255}
+        description: {type: string, minLength: 1}
+        difficulty: {type: string, enum: [EASY, MEDIUM, HARD]}
+        language: {type: string, enum: [JAVA, PYTHON, CPP, ANY]}
       required:
       - title
       - description

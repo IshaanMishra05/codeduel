@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import uuid4
 from playwright.sync_api import sync_playwright, expect
 from accessibility import check_palette
+from admin_browser import check_problem_admin
 
 base = os.environ.get("CODEDUEL_URL", "http://127.0.0.1:5173")
 shots = Path("docs/screenshots")
@@ -587,6 +588,8 @@ with sync_playwright() as pw:
     expect(b.get_by_role("button",name="Find opponent")).to_be_visible(timeout=12000)
     b.bring_to_front()
     b.goto(base+"/profile")
+    closed = b.request.get(base + "/api/arena").json()[0]
+    assert closed["phase"] == "CLOSED" and closed["problemId"] is not None
     b.locator("summary").first.press("Enter")
     milestone = b.get_by_role("slider", name="Replay milestone")
     matched = b.get_by_role("button", name="Matched ·")
@@ -624,4 +627,6 @@ with sync_playwright() as pw:
     for blocked in (False, True):
         check_draft_owners(browser, practice_url, names, blocked)
     check_session_expiry(browser, practice_url, names)
+    if os.environ.get("GITHUB_ACTIONS") == "true" or os.environ.get("CODEDUEL_TEST_ADMIN") == "1":
+        check_problem_admin(browser, base, closed["problemId"])
     browser.close()

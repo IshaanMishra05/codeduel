@@ -89,6 +89,8 @@ Browser sessions use a revocable HttpOnly cookie. API bearer tokens now identify
 
 Use a dedicated disposable PostgreSQL database for tests. Start the backend and frontend preview, then from the repository root run `python -m pip install playwright`, `python -m playwright install chromium` then `python tests/ranked_browser.py` and `python tests/browser_smoke.py` with the worker running. Set CHROMIUM_PATH only when using an installed Chromium executable. The smoke test registers disposable players and writes real screenshots under docs/screenshots. GitHub Actions is configured to run both builds and the browser scenario.
 
+CI also checks problem administration in Chromium. To include that scenario locally, install `psql`, point the PostgreSQL environment variables at the same disposable database on loopback as the backend, and run `CODEDUEL_TEST_ADMIN=1 python tests/browser_smoke.py` against the default preview URL. The scenario registers a temporary player, grants only that fixture the admin role, then removes it after the test.
+
 Firebase deployment instructions are in [docs/FIREBASE.md](docs/FIREBASE.md).
 
 ### Keyboard and screen reader checks

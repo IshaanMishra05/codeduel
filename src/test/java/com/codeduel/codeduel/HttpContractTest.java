@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.net.http.*;
+import java.util.Map;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -25,6 +26,93 @@ class HttpContractTest {
         var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
         if (token != null) request.header("Authorization", "Bearer " + token);
         return HttpClient.newHttpClient().send(request.GET().build(),HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> writeProblem(String token, String path, String body) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/problems" + path));
+        if (token != null) request.header("Authorization", "Bearer " + token);
+        if (body == null) request.DELETE();
+        else request.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body));
+        try (var client = HttpClient.newHttpClient()) {
+            return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        }
+    }
+
+    @Test
+    void problemValidationIsAdminOnlyAndNeverEchoesRejectedValues() throws Exception {
+        String name = "validation-" + UUID.randomUUID();
+        long user = db.sql("INSERT INTO users(username,email,password,role) VALUES (?,?,'unused','PLAYER') RETURNING id")
+                .param(name).param(name + "@example.test").query(Long.class).single();
+        try {
+            String token = tokens.generateToken(user);
+            String bad = json.writeValueAsString(Map.of("title", "x".repeat(256), "description", "   ",
+                    "difficulty", "unsupported", "language", "private-value"));
+            assertEquals(401, writeProblem(null, "", bad).statusCode());
+            assertEquals(403, writeProblem(token, "", bad).statusCode());
+            assertEquals(403, writeProblem(token, "/-1", null).statusCode());
+            db.sql("UPDATE users SET role='ADMIN' WHERE id=?").param(user).update();
+
+            var rejected = writeProblem(token, "", bad);
+            assertEquals(400, rejected.statusCode());
+            var error = json.readTree(rejected.body());
+            assertEquals("INVALID_PROBLEM", error.get("code").asString());
+            var fields = error.get("fields");
+            assertEquals(4, fields.size());
+            assertTrue(fields.get("title").asString().contains("255"));
+            assertTrue(fields.has("description") && fields.has("difficulty") && fields.has("language"));
+            assertFalse(rejected.body().contains("private-value"));
+            var malformed = writeProblem(token, "", "{private-value");
+            assertEquals(400, malformed.statusCode());
+            assertFalse(malformed.body().contains("private-value"));
+        } finally {
+            db.sql("DELETE FROM users WHERE id=?").param(user).update();
+        }
+    }
+
+    @Test
+    void problemDeletionPreservesHistoryAndDistinguishesMissingRows() throws Exception {
+        String name = "catalog-" + UUID.randomUUID();
+        long admin = db.sql("INSERT INTO users(username,email,password,role) VALUES (?,?,'unused','ADMIN') RETURNING id")
+                .param(name).param(name + "@example.test").query(Long.class).single();
+        long id = 0;
+        try {
+            String token = tokens.generateToken(admin);
+            String title = "🧩".repeat(255);
+            var created = writeProblem(token, "", json.writeValueAsString(Map.of(
+                    "title", " " + title + " ", "description", " Example ", "difficulty", "easy", "language", "ANY")));
+            assertEquals(200, created.statusCode());
+            var problem = json.readTree(created.body());
+            id = problem.get("id").asLong();
+            assertEquals(title, problem.get("title").asString());
+            assertEquals("EASY", problem.get("difficulty").asString());
+            String path = "/" + id;
+            db.sql("INSERT INTO judge_cases(problem_id,input,expected) VALUES (?,'private input','private answer')")
+                    .param(id).update();
+            db.sql("INSERT INTO duel_sessions(host_id,problem_id,phase,ended_at) VALUES (?,?,'CLOSED',now())")
+                    .param(admin).param(id).update();
+            var conflict = writeProblem(token, path, null);
+            assertEquals(409, conflict.statusCode());
+            assertEquals("PROBLEM_IN_USE", json.readTree(conflict.body()).get("code").asString());
+            assertFalse(conflict.body().contains("duel_sessions") || conflict.body().contains("private"));
+            assertEquals(200, get("/api/problems" + path, null).statusCode());
+            assertTrue(get("/api/admin/judge-cases" + path, token).body().contains("private answer"));
+            assertEquals(1, db.sql("DELETE FROM duel_sessions WHERE host_id=?").param(admin).update());
+
+            db.sql("INSERT INTO test_cases(problem_id) VALUES (?)").param(id).update();
+            assertEquals(409, writeProblem(token, path, null).statusCode());
+            db.sql("DELETE FROM test_cases WHERE problem_id=?").param(id).update();
+            assertEquals(204, writeProblem(token, path, null).statusCode());
+            var missing = writeProblem(token, path, null);
+            assertEquals(404, missing.statusCode());
+            assertEquals("PROBLEM_NOT_FOUND", json.readTree(missing.body()).get("code").asString());
+        } finally {
+            db.sql("DELETE FROM duel_sessions WHERE host_id=?").param(admin).update();
+            if (id != 0) {
+                db.sql("DELETE FROM test_cases WHERE problem_id=?").param(id).update();
+                db.sql("DELETE FROM problems WHERE id=?").param(id).update();
+            }
+            db.sql("DELETE FROM users WHERE id=?").param(admin).update();
+        }
     }
 
     @Test

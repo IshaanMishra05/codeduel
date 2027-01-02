@@ -4,15 +4,21 @@ import com.codeduel.codeduel.dto.request.ProblemRequest;
 import com.codeduel.codeduel.dto.response.ProblemResponse;
 import com.codeduel.codeduel.entity.Problem;
 import com.codeduel.codeduel.repository.ProblemRepository;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
+import java.sql.SQLException;
 import java.util.List;
 
 @Service
 public class ProblemService {
     private final ProblemRepository problemRepository;
-    public ProblemService(ProblemRepository problemRepository) {
+    private final JdbcClient db;
+
+    public ProblemService(ProblemRepository problemRepository, JdbcClient db) {
         this.problemRepository = problemRepository;
+        this.db = db;
     }
 
     public List<ProblemResponse> getAllProblems() {
@@ -30,16 +36,26 @@ public class ProblemService {
 
     public ProblemResponse create(ProblemRequest problemRequest) {
         Problem problem = new Problem();
-        problem.setTitle(problemRequest.getTitle());
-        problem.setDescription(problemRequest.getDescription());
-        problem.setLanguage(problemRequest.getLanguage());
-        problem.setDifficulty(problemRequest.getDifficulty());
+        problem.setTitle(problemRequest.title());
+        problem.setDescription(problemRequest.description());
+        problem.setLanguage(problemRequest.language());
+        problem.setDifficulty(problemRequest.difficulty());
         problemRepository.save(problem);
         return toProblemResponse(problem);
     }
 
-    public void delete(Long id) {
-        problemRepository.deleteById(id);
+    public enum Deletion { DELETED, NOT_FOUND, IN_USE }
+
+    public Deletion delete(long id) {
+        // Let the foreign keys arbitrate concurrent references in the same statement.
+        try {
+            int removed = db.sql("DELETE FROM problems WHERE id = ?").param(id).update();
+            return removed == 0 ? Deletion.NOT_FOUND : Deletion.DELETED;
+        } catch (DataIntegrityViolationException ex) {
+            if (ex.getMostSpecificCause() instanceof SQLException sql && "23503".equals(sql.getSQLState()))
+                return Deletion.IN_USE;
+            throw ex;
+        }
     }
 
     private ProblemResponse toProblemResponse(Problem problem) {
